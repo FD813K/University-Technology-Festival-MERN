@@ -34,6 +34,7 @@ router.post('/participant/events/:code/register', requireAuth, requireRole('part
 router.get('/organizer/events', requireAuth, requireRole('organizer'), eventController.listMine);
 router.post('/organizer/events', requireAuth, requireRole('organizer'), eventController.create);
 router.put('/organizer/events/:id', requireAuth, requireRole('organizer'), eventController.update);
+router.delete('/organizer/events/:id', requireAuth, requireRole('organizer'), eventController.remove);
 router.post('/organizer/events/:id/publish', requireAuth, requireRole('organizer'), eventController.publish);
 router.post('/organizer/events/:id/unpublish', requireAuth, requireRole('organizer'), eventController.unpublish);
 

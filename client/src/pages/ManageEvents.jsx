@@ -36,6 +36,7 @@ export default function ManageEvents() {
   const [showForm, setShowForm] = useState(false);
   const [notice, setNotice] = useState(null); // {type: 'ok'|'err', text}
   const [busy, setBusy] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
   const registrationClosingMax = festivalDates
     ? `${previousCalendarDate(festivalDates[0])}T23:59`
     : undefined;
@@ -163,6 +164,25 @@ export default function ManageEvents() {
     }
   };
 
+  const deleteEvent = async (event) => {
+    const confirmed = window.confirm(
+      `Delete draft "${event.title}" (${event.code})? This cannot be undone. Drafts with participant registrations cannot be deleted.`
+    );
+    if (!confirmed) return;
+
+    setDeletingId(event.id);
+    setNotice(null);
+    try {
+      const res = await api.delete(`/organizer/events/${event.id}`);
+      setNotice({ type: 'ok', text: res.data.message });
+      await load();
+    } catch (err) {
+      setNotice({ type: 'err', text: errorMessage(err) });
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
   return (
@@ -172,7 +192,7 @@ export default function ManageEvents() {
           <p className="eyebrow">Operations / Program</p>
           <h1>Manage Events</h1>
           <p className="mt-1 text-sm text-zinc-400">
-            Create, edit, publish and unpublish your own events.
+            Create, edit, publish and unpublish your own events. Delete drafts you no longer need.
           </p>
         </div>
         <button type="button" className="btn btn-primary" onClick={startCreate}>
@@ -472,6 +492,16 @@ export default function ManageEvents() {
                           onClick={() => act(e.id, 'unpublish')}
                         >
                           Unpublish
+                        </button>
+                      )}
+                      {e.state === 'Draft' && (
+                        <button
+                          type="button"
+                          className="btn btn-danger px-3 py-1 text-xs"
+                          onClick={() => deleteEvent(e)}
+                          disabled={deletingId !== null}
+                        >
+                          {deletingId === e.id ? 'Deleting…' : 'Delete'}
                         </button>
                       )}
                     </div>

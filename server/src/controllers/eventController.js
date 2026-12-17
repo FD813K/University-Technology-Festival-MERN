@@ -1,4 +1,5 @@
 const Event = require('../models/Event');
+const EventRegistration = require('../models/EventRegistration');
 const { eventState } = require('../utils/states');
 const {
   validateEventWindow,
@@ -341,4 +342,31 @@ async function unpublish(req, res, next) {
   }
 }
 
-module.exports = { listMine, create, update, publish, unpublish };
+/** Deletes an organizer-owned draft only when it has no participant records. */
+async function remove(req, res, next) {
+  try {
+    const result = await withFestivalMutationLock(async () => {
+      await requireFestival();
+      const event = await findOwnEvent(req);
+      if (event.published) {
+        throw new HttpError(409, 'Only draft events can be deleted. Unpublish an upcoming event first.');
+      }
+      if (await EventRegistration.exists({ event: event._id })) {
+        throw new HttpError(409, 'This draft has participant registrations and cannot be deleted.');
+      }
+
+      const code = event.code;
+      await event.deleteOne();
+      return { code };
+    });
+
+    res.json({
+      code: result.code,
+      message: `Draft event ${result.code} deleted.`,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+module.exports = { listMine, create, update, publish, unpublish, remove };
