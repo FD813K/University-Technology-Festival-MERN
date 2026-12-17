@@ -95,7 +95,7 @@ Build output is written to `client/dist`. In production, Express serves the buil
 Deploy this repository as two Vercel projects so the React frontend and Express API can use their appropriate runtimes:
 
 1. Import the GitHub repository as the frontend project and set **Root Directory** to `client`. Vercel builds the Vite app from this directory. Note its deployed HTTPS origin.
-2. Import the same repository again as the API project and set **Root Directory** to `server`. The catch-all function in `api/[...route].js` serves the Express API. Configure these server environment variables in Vercel:
+2. Import the same repository again as the API project and set **Root Directory** to `server`. The rewrite in `vercel.json` sends every `/api/*` request to the shared function in `api/index.js`, which passes the original API path to Express. Configure these server environment variables in Vercel:
    - `MONGO_URI`: the persistent hosted MongoDB connection string.
    - `JWT_SECRET`: a unique secret of at least 32 characters.
    - `CLIENT_ORIGIN`: the exact frontend origin from step 1 (no path or trailing slash).
@@ -115,7 +115,7 @@ Vercel sets `NODE_ENV=production` for production deployments, which keeps develo
 
 ```text
 client/       React application and Vite configuration
-server/api/   Vercel serverless API adapter
+server/api/   Vercel serverless API function
 server/src/   Express API, controllers, models, middleware, and business rules
 server/test/  Node.js automated tests
 package.json  Root development, install, test, build, and check scripts

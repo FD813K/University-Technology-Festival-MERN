@@ -59,7 +59,7 @@ test('production reports missing and malformed MongoDB configuration safely', ()
   assert.equal(malformed.stderr.includes(invalidUri), false);
 });
 
-test('Vercel API function reports a missing production database without exposing configuration', () => {
+test('Vercel API function restores nested routes and reports missing production database safely', () => {
   const environment = {
     ...process.env,
     NODE_ENV: 'production',
@@ -69,9 +69,9 @@ test('Vercel API function reports a missing production database without exposing
 
   const result = runNode(
     [
-      "const handler = require('./api/[...route]');",
+      "const handler = require('./api');",
       "const response = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { console.log(JSON.stringify({ status: this.statusCode, body })); } };",
-      "handler({ url: '/api/events' }, response).catch((error) => { console.error(error); process.exitCode = 1; });",
+      "handler({ url: '/api/index?__apiPath=events%2FCL707' }, response).catch((error) => { console.error(error); process.exitCode = 1; });",
     ].join('\n'),
     environment,
   );
