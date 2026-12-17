@@ -1,0 +1,79 @@
+import { Routes, Route, Navigate } from 'react-router-dom';
+import Layout from './components/Layout';
+import RequireRole from './components/RequireRole';
+import Home from './pages/Home';
+import Events from './pages/Events';
+import EventDetails from './pages/EventDetails';
+import SignIn from './pages/SignIn';
+import Register from './pages/Register';
+import ParticipantDashboard from './pages/ParticipantDashboard';
+import MyProfile from './pages/MyProfile';
+import OrganizerDashboard from './pages/OrganizerDashboard';
+import ManageEvents from './pages/ManageEvents';
+import AdminDashboard from './pages/AdminDashboard';
+import Users from './pages/Users';
+
+export default function App() {
+  return (
+    <Routes>
+      <Route element={<Layout />}>
+        <Route path="/" element={<Home />} />
+        <Route path="/events" element={<Events />} />
+        <Route path="/events/:code" element={<EventDetails />} />
+        <Route path="/signin" element={<SignIn />} />
+        <Route path="/register" element={<Register />} />
+
+        <Route
+          path="/dashboard"
+          element={
+            <RequireRole roles={['participant']}>
+              <ParticipantDashboard />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/profile"
+          element={
+            <RequireRole roles={['participant']}>
+              <MyProfile />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/organizer"
+          element={
+            <RequireRole roles={['organizer']}>
+              <OrganizerDashboard />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/organizer/events"
+          element={
+            <RequireRole roles={['organizer']}>
+              <ManageEvents />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/admin"
+          element={
+            <RequireRole roles={['admin']}>
+              <AdminDashboard />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/admin/users"
+          element={
+            <RequireRole roles={['admin']}>
+              <Users />
+            </RequireRole>
+          }
+        />
+
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
+  );
+}
