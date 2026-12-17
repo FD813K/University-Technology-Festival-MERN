@@ -71,7 +71,8 @@ test('Vercel API function restores nested routes and reports missing production 
     [
       "const handler = require('./api');",
       "const response = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { console.log(JSON.stringify({ status: this.statusCode, body })); } };",
-      "handler({ url: '/api/index?__apiPath=events%2FCL707' }, response).catch((error) => { console.error(error); process.exitCode = 1; });",
+      "const request = { url: '/api/index?__apiPath=events%2FCL707&apiPath=events%2FCL707&filter=upcoming' };",
+      "handler(request, response).then(() => console.log(JSON.stringify({ url: request.url }))).catch((error) => { console.error(error); process.exitCode = 1; });",
     ].join('\n'),
     environment,
   );
@@ -79,4 +80,6 @@ test('Vercel API function restores nested routes and reports missing production 
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /\"status\":503/);
   assert.match(result.stdout, /Database connection is unavailable/);
+  assert.match(result.stdout, /\/api\/events\/CL707\?filter=upcoming/);
+  assert.equal(result.stdout.includes('apiPath='), false);
 });

@@ -7,6 +7,7 @@ function restoreApiPath(req) {
   if (apiPath === null) return false;
 
   url.searchParams.delete('__apiPath');
+  url.searchParams.delete('apiPath');
   const segments = apiPath.split('/').filter(Boolean);
   if (segments.length === 0) return false;
 
