@@ -39,81 +39,90 @@ export default function ParticipantDashboard() {
         <Link to="/profile" className="btn btn-secondary">Edit My Profile</Link>
       </div>
 
-      <div className="dashboard-grid">
-        <section className="card">
+      <div className="dashboard-grid participant-dashboard-grid">
+        <section className="card participant-card participant-info-card">
           <p className="eyebrow">01 / Account</p>
-          <h2 className="font-display text-xl font-semibold">Personal information</h2>
-          <dl className="mt-3 space-y-2 text-sm">
-            <div className="flex justify-between gap-2">
-              <dt className="text-zinc-500">Name</dt>
+          <h2 className="participant-card-title">Personal information</h2>
+          <dl className="participant-info-list">
+            <div>
+              <dt>Name</dt>
               <dd>{personalInfo.name}</dd>
             </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-zinc-500">Email</dt>
-              <dd className="break-all text-right">{personalInfo.email}</dd>
+            <div>
+              <dt>Email</dt>
+              <dd>{personalInfo.email}</dd>
             </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-zinc-500">University</dt>
-              <dd className="text-right">{personalInfo.university}</dd>
+            <div>
+              <dt>University</dt>
+              <dd>{personalInfo.university}</dd>
             </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-zinc-500">Division</dt>
+            <div>
+              <dt>Division</dt>
               <dd>{personalInfo.division}</dd>
             </div>
           </dl>
-          <Link to="/profile" className="btn btn-secondary mt-4 w-full">
+          <Link to="/profile" className="btn btn-secondary participant-profile-link">
             My Profile
           </Link>
         </section>
 
-        <section className="card">
+        <section className="card participant-card participant-info-card">
           <p className="eyebrow">02 / Schedule</p>
-          <h2 className="font-display text-xl font-semibold">Festival information</h2>
-          <dl className="mt-3 space-y-2 text-sm">
-            <div className="flex justify-between gap-2">
-              <dt className="text-zinc-500">Title</dt>
-              <dd className="text-right">{festival.title}</dd>
+          <h2 className="participant-card-title">Festival information</h2>
+          <dl className="participant-info-list">
+            <div>
+              <dt>Title</dt>
+              <dd>{festival.title}</dd>
             </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-zinc-500">Dates</dt>
-              <dd className="text-right">
+            <div>
+              <dt>Dates</dt>
+              <dd>
                 {festival.festivalDates[0]} → {festival.festivalDates[2]}
               </dd>
             </div>
-            <div className="flex justify-between gap-2">
-              <dt className="text-zinc-500">Festival time</dt>
-              <dd className="text-right">{festival.clockDisplay}</dd>
+            <div>
+              <dt>Festival time</dt>
+              <dd>{festival.clockDisplay}</dd>
             </div>
           </dl>
         </section>
 
-        <section className="card">
-          <p className="eyebrow">03 / Registration</p>
-          <h2 className="font-display text-xl font-semibold">Open events</h2>
+        <section className="card participant-card participant-events-card">
+          <div className="participant-events-heading">
+            <div>
+              <p className="eyebrow">03 / Registration</p>
+              <h2 className="participant-card-title">Open events</h2>
+            </div>
+            <span className="participant-open-count">
+              {openEvents.length} {openEvents.length === 1 ? 'EVENT' : 'EVENTS'}
+            </span>
+          </div>
           {openEvents.length === 0 ? (
-            <p className="mt-3 text-sm text-zinc-400">
+            <p className="participant-events-empty">
               No events are open for registration right now.
             </p>
           ) : (
-            <ul className="mt-3 space-y-2">
+            <ul className="participant-events-list">
               {openEvents.map((e) => (
                 <li key={e.code}>
                   <Link
                     to={`/events/${e.code}`}
-                    className="deadline-card min-h-0 p-3"
+                    className="participant-event-card"
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="participant-event-top">
                       <span className="event-code">{e.code}</span>
-                      <span className="text-xs text-zinc-500">{e.format}</span>
+                      <span className="participant-event-format">{e.format}</span>
                     </div>
-                    <div className="mt-1 text-sm font-medium">{e.title}</div>
-                    <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
-                      <span>PKR {e.fee.toLocaleString('en-PK')} · registration closes {e.closingDisplay}</span>
-                      <span className={e.isRegistered ? 'registration-chip' : 'registration-link-label'}>
-                        {e.isRegistered ? 'Registered' : 'View & join'}
-                      </span>
+                    <h3 className="participant-event-title">{e.title}</h3>
+                    <div className="participant-event-meta">
+                      <span>PKR {e.fee.toLocaleString('en-PK')}</span>
+                      <span>Closes {e.closingDisplay}</span>
                     </div>
-                    <EventSchedule event={e} className="mt-2 border-t border-white/10 pt-2" />
+                    <EventSchedule event={e} className="participant-event-schedule" />
+                    <span className={e.isRegistered ? 'registration-chip' : 'participant-event-action'}>
+                      {e.isRegistered ? 'Registered' : 'View event'}
+                      {!e.isRegistered && <span aria-hidden="true"> →</span>}
+                    </span>
                   </Link>
                 </li>
               ))}
