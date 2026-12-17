@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import brandmarkUrl from '../brandmark.svg';
+import logoUrl from '../university-technology-festival-logo.png';
 
 const linkClass = ({ isActive }) => (isActive ? 'is-active' : '');
 
@@ -49,8 +49,7 @@ export default function Navbar() {
     <header className="site-header">
       <div className="nav-inner">
         <Link to="/" className="brandmark">
-          <img className="brandmark-icon" src={brandmarkUrl} alt="" aria-hidden="true" />
-          <span>UNITECHFEST</span>
+          <img className="brandmark-logo" src={logoUrl} alt="University Technology Festival" />
         </Link>
 
         <nav className="site-links" aria-label="Main">

@@ -99,16 +99,18 @@ a {
 .brandmark {
   display: inline-flex;
   align-items: center;
-  gap: 0.7rem;
-  font: 700 1.12rem/1 var(--display);
-  letter-spacing: -0.045em;
+  padding: 4px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  border-radius: 11px;
+  background: #ffffff;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
 }
 
-.brandmark-icon {
+.brandmark-logo {
   flex: 0 0 auto;
   display: block;
-  width: 46px;
-  height: 46px;
+  width: 174px;
+  height: 61px;
   object-fit: contain;
 }
 
@@ -1463,6 +1465,15 @@ textarea.input {
 
   .nav-inner {
     min-height: 66px;
+  }
+
+  .brandmark {
+    padding: 3px 6px;
+  }
+
+  .brandmark-logo {
+    width: 146px;
+    height: 52px;
   }
 
   .site-links,
