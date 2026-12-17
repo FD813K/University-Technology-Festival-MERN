@@ -90,6 +90,19 @@ npm run check  # tests, then frontend build
 
 Build output is written to `client/dist`. In production, Express serves the built frontend and API from one origin. For a separately hosted frontend, set `VITE_API_BASE_URL` at client build time and set `CLIENT_ORIGIN` on the API server to the exact trusted frontend origin(s).
 
+## Deploying on Vercel
+
+Deploy this repository as two Vercel projects so the React frontend and Express API can use their appropriate runtimes:
+
+1. Import the GitHub repository as the frontend project and set **Root Directory** to `client`. Vercel builds the Vite app from this directory. Note its deployed HTTPS origin.
+2. Import the same repository again as the API project and set **Root Directory** to `server`. The catch-all function in `api/[...route].js` serves the Express API. Configure these server environment variables in Vercel:
+   - `MONGO_URI`: the persistent hosted MongoDB connection string.
+   - `JWT_SECRET`: a unique secret of at least 32 characters.
+   - `CLIENT_ORIGIN`: the exact frontend origin from step 1 (no path or trailing slash).
+3. After the API deploys, set `VITE_API_BASE_URL` on the frontend project to the API's HTTPS origin followed by `/api`, then redeploy the frontend.
+
+Vercel sets `NODE_ENV=production` for production deployments, which keeps development/testing festival recovery routes disabled. Do not set `AUTO_SEED` for deployment; deployment does not seed or reset the database. Use a dedicated database user and your MongoDB provider's recommended network restrictions. Vercel Hobby deployments may not have fixed outbound IPs, so confirm your database provider's current network-access options before deploying.
+
 ## Production and MongoDB security
 
 - Set `NODE_ENV=production`, `MONGO_URI`, a unique `JWT_SECRET`, and `PORT` through the hosting provider's secret/environment configuration. Never put real credentials in source code or `.env.example`.
@@ -102,6 +115,7 @@ Build output is written to `client/dist`. In production, Express serves the buil
 
 ```text
 client/       React application and Vite configuration
+server/api/   Vercel serverless API adapter
 server/src/   Express API, controllers, models, middleware, and business rules
 server/test/  Node.js automated tests
 package.json  Root development, install, test, build, and check scripts

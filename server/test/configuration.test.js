@@ -58,3 +58,25 @@ test('production reports missing and malformed MongoDB configuration safely', ()
   assert.match(malformed.stderr, /valid mongodb:\/\/ or mongodb\+srv:\/\/ connection string/);
   assert.equal(malformed.stderr.includes(invalidUri), false);
 });
+
+test('Vercel API function reports a missing production database without exposing configuration', () => {
+  const environment = {
+    ...process.env,
+    NODE_ENV: 'production',
+    JWT_SECRET: 'a'.repeat(48),
+  };
+  delete environment.MONGO_URI;
+
+  const result = runNode(
+    [
+      "const handler = require('./api/[...route]');",
+      "const response = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { console.log(JSON.stringify({ status: this.statusCode, body })); } };",
+      "handler({ url: '/api/events' }, response).catch((error) => { console.error(error); process.exitCode = 1; });",
+    ].join('\n'),
+    environment,
+  );
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /\"status\":503/);
+  assert.match(result.stdout, /Database connection is unavailable/);
+});
