@@ -105,15 +105,11 @@ a {
 }
 
 .brandmark-icon {
-  display: grid;
-  width: 38px;
-  height: 38px;
-  place-items: center;
-  border-radius: 11px;
-  background: linear-gradient(145deg, #67e8f9, var(--cyan));
-  color: var(--ink);
-  font: 700 0.78rem/1 ui-monospace, monospace;
-  transform: rotate(-4deg);
+  flex: 0 0 auto;
+  display: block;
+  width: 46px;
+  height: 46px;
+  object-fit: contain;
 }
 
 .site-links {
