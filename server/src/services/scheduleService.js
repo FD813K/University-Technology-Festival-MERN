@@ -263,99 +263,99 @@ async function allocateEvent({
   }
   const startDate = new Date(start);
   const endDate = new Date(end);
-  return withFestivalTransaction(async (session) => executeIdempotent({
-    key: idempotencyKey,
-    operation: 'schedule_allocate',
-    session,
-    run: async () => {
-    const festival = await requireFestival(session);
-    const event = await Event.findOne({ _id: eventId, organizer: user._id }).session(session);
-    if (!event) throw new HttpError(404, 'Event not found or you do not own it.');
-    if (!event.published) throw new HttpError(409, 'Only published events can be allocated.');
-    if (event.canceledAt) throw new HttpError(409, 'Canceled events cannot be scheduled.');
-    if (event.attendanceOpenedAt) throw new HttpError(409, 'A session cannot be moved after attendance opens.');
-    if (event.scheduleStatus === 'scheduled' && expectedVersion !== event.scheduleVersion) {
-      throw new HttpError(409, 'This allocation is obsolete. Retrieve the current allocation and retry.');
-    }
-    const venue = await Venue.findById(venueId).session(session);
-    if (!venue) throw new HttpError(404, 'Venue not found.');
-    const problems = sessionProblems(event, venue, day, startDate, endDate, festival);
-    if (problems.length) throw new HttpError(400, problems.join(' '));
-
-    const conflicts = await findConflicts(event, venue._id, startDate, endDate, session);
-    if (conflicts.length) {
-      const error = new HttpError(409, 'The requested session conflicts with existing commitments.');
-      error.conflicts = conflicts;
-      throw error;
-    }
-
-    const before = {
-      scheduleStatus: event.scheduleStatus,
-      venueId: event.venueId,
-      scheduledDay: event.scheduledDay,
-      scheduledStart: event.scheduledStart,
-      scheduledEnd: event.scheduledEnd,
-      scheduleVersion: event.scheduleVersion,
-    };
-    const previousStatus = event.scheduleStatus;
-    const allocation = await EventAllocation.findOneAndUpdate(
-      { event: event._id, status: 'scheduled' },
-      {
-        $set: {
-          venue: venue._id,
-          day,
-          start: startDate,
-          end: endDate,
-          version: event.scheduleVersion + 1,
-        },
-      },
-      { upsert: true, new: true, session, setDefaultsOnInsert: true }
-    );
-    event.venueId = venue._id;
-    event.venue = venue.name;
-    event.scheduledDay = day;
-    event.scheduledStart = startDate;
-    event.scheduledEnd = endDate;
-    event.scheduleStatus = 'scheduled';
-    event.scheduleVersion = allocation.version;
-    await event.save({ session });
-    const confirmedEntries = await EventEntry.find({
-      event: event._id,
-      status: 'confirmed',
-      active: true,
-    }).session(session).lean();
-    const notices = confirmedEntries.flatMap((entry) =>
-      entry.members.map((member) => ({
-        recipient: member.participant,
-        event: event._id,
-        eventCode: event.code,
-        entry: entry._id,
-        kind: previousStatus === 'scheduled' ? 'session_moved' : 'session_allocated',
-        message: previousStatus === 'scheduled'
-          ? `The session for ${event.code} was moved.`
-          : `A session was allocated for ${event.code}.`,
-        dedupeKey: `schedule:${allocation._id}:${entry._id}:${member.participant}`,
-        occurredAt: festival.clock,
-      }))
-    );
-    if (notices.length) await Notification.insertMany(notices, { session, ordered: true });
-    const { settleAllWaitingClaims } = require('./entryService');
-    await settleAllWaitingClaims(festival.clock, session);
-    await recordAudit({
-      event: event._id,
-      action: previousStatus === 'scheduled' ? 'session_moved' : 'session_allocated',
-      actor: user,
-      actorRole: user.role,
-      festivalTime: festival.clock,
-      entityType: 'EventAllocation',
-      entityId: allocation._id,
-      before,
-      after: allocation.toObject(),
+    return withFestivalTransaction(async (session) => executeIdempotent({
+      key: idempotencyKey,
+      operation: 'schedule_allocate',
       session,
-    });
-    return { event, allocation, conflicts: [] };
-    },
-  }));
+      run: async () => {
+        const festival = await requireFestival(session);
+        const event = await Event.findOne({ _id: eventId, organizer: user._id }).session(session);
+        if (!event) throw new HttpError(404, 'Event not found or you do not own it.');
+        if (!event.published) throw new HttpError(409, 'Only published events can be allocated.');
+        if (event.canceledAt) throw new HttpError(409, 'Canceled events cannot be scheduled.');
+        if (event.attendanceOpenedAt) throw new HttpError(409, 'A session cannot be moved after attendance opens.');
+        if (event.scheduleStatus === 'scheduled' && expectedVersion !== event.scheduleVersion) {
+          throw new HttpError(409, 'This allocation is obsolete. Retrieve the current allocation and retry.');
+        }
+        const venue = await Venue.findById(venueId).session(session);
+        if (!venue) throw new HttpError(404, 'Venue not found.');
+        const problems = sessionProblems(event, venue, day, startDate, endDate, festival);
+        if (problems.length) throw new HttpError(400, problems.join(' '));
+
+        const conflicts = await findConflicts(event, venue._id, startDate, endDate, session);
+        if (conflicts.length) {
+          const error = new HttpError(409, 'The requested session conflicts with existing commitments.');
+          error.conflicts = conflicts;
+          throw error;
+        }
+
+        const before = {
+          scheduleStatus: event.scheduleStatus,
+          venueId: event.venueId,
+          scheduledDay: event.scheduledDay,
+          scheduledStart: event.scheduledStart,
+          scheduledEnd: event.scheduledEnd,
+          scheduleVersion: event.scheduleVersion,
+        };
+        const previousStatus = event.scheduleStatus;
+        const allocation = await EventAllocation.findOneAndUpdate(
+          { event: event._id, status: 'scheduled' },
+          {
+            $set: {
+              venue: venue._id,
+              day,
+              start: startDate,
+              end: endDate,
+              version: event.scheduleVersion + 1,
+            },
+          },
+          { upsert: true, new: true, session, setDefaultsOnInsert: true }
+        );
+        event.venueId = venue._id;
+        event.venue = venue.name;
+        event.scheduledDay = day;
+        event.scheduledStart = startDate;
+        event.scheduledEnd = endDate;
+        event.scheduleStatus = 'scheduled';
+        event.scheduleVersion = allocation.version;
+        await event.save({ session });
+        const confirmedEntries = await EventEntry.find({
+          event: event._id,
+          status: 'confirmed',
+          active: true,
+        }).session(session).lean();
+        const notices = confirmedEntries.flatMap((entry) =>
+          entry.members.map((member) => ({
+            recipient: member.participant,
+            event: event._id,
+            eventCode: event.code,
+            entry: entry._id,
+            kind: previousStatus === 'scheduled' ? 'session_moved' : 'session_allocated',
+            message: previousStatus === 'scheduled'
+              ? `The session for ${event.code} was moved.`
+              : `A session was allocated for ${event.code}.`,
+            dedupeKey: `schedule:${allocation._id}:${entry._id}:${member.participant}`,
+            occurredAt: festival.clock,
+          }))
+        );
+        if (notices.length) await Notification.insertMany(notices, { session, ordered: true });
+        const { settleAllWaitingClaims } = require('./entryService');
+        await settleAllWaitingClaims(festival.clock, session);
+        await recordAudit({
+          event: event._id,
+          action: previousStatus === 'scheduled' ? 'session_moved' : 'session_allocated',
+          actor: user,
+          actorRole: user.role,
+          festivalTime: festival.clock,
+          entityType: 'EventAllocation',
+          entityId: allocation._id,
+          before,
+          after: allocation.toObject(),
+          session,
+        });
+        return { event, allocation, conflicts: [] };
+      },
+    }));
 }
 
 module.exports = {
