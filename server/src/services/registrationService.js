@@ -12,6 +12,8 @@ const { eventState } = require('../utils/states');
 const { HttpError } = require('../middleware/auth');
 const { requireFestival, withFestivalTransaction } = require('./festivalService');
 const { processDueClosings, processDueClosingsInSession } = require('./closingService');
+const { ensureInvoice } = require('./paymentService');
+const { entryScheduleConflicts } = require('./scheduleService');
 const {
   countConfirmedForEvent,
   countWaitingForEvent,
@@ -196,7 +198,8 @@ async function submitEntry({ eventCode, participant, teamId }) {
 
       await settleEventClaims(currentEvent, session);
       const occupancy = await countConfirmedForEvent(currentEvent._id, session);
-      const confirmed = occupancy < currentEvent.capacity;
+      const conflicts = await entryScheduleConflicts(currentEvent, roster, session);
+      const confirmed = occupancy < currentEvent.capacity && conflicts.length === 0;
       if (confirmed) {
         for (const member of roster) {
           if (await countConfirmedForParticipant(member.participant, session) >= 5) {
@@ -205,7 +208,7 @@ async function submitEntry({ eventCode, participant, teamId }) {
         }
       }
 
-      const submittedAt = new Date();
+      const submittedAt = currentFestival.clock;
       let queueSequence;
       if (!confirmed) {
         const eventWithNextSequence = await Event.findOneAndUpdate(
@@ -249,6 +252,10 @@ async function submitEntry({ eventCode, participant, teamId }) {
         })),
         { session, ordered: true }
       );
+
+      if (entry.status === 'confirmed') {
+        await ensureInvoice(entry, currentEvent, session);
+      }
 
       if (selectedTeam) {
         selectedTeam.lockedByEntry = entry._id;

@@ -1,6 +1,6 @@
 /**
  * Seed script — creates a fully configured demo festival:
- *   - 1 administrator, 2 organizers, 1 judge, 2 participants
+ *   - 1 administrator, 2 organizers, 3 judges, 2 participants
  *   - festival configuration with the clock set to 09:00 on the seed date;
  *     the first festival date is ten calendar days after the seed date
  *   - 10 events (8 published across both formats and all three public states, plus 2 drafts)
@@ -23,6 +23,18 @@ const EntryMember = require('../models/EntryMember');
 const CompetitionTeam = require('../models/CompetitionTeam');
 const TeamMembership = require('../models/TeamMembership');
 const Invitation = require('../models/Invitation');
+const Venue = require('../models/Venue');
+const EventAllocation = require('../models/EventAllocation');
+const EntryInvoice = require('../models/EntryInvoice');
+const PaymentSubmission = require('../models/PaymentSubmission');
+const RefundInstallment = require('../models/RefundInstallment');
+const EntryAttendance = require('../models/EntryAttendance');
+const JudgeAssignment = require('../models/JudgeAssignment');
+const Evaluation = require('../models/Evaluation');
+const RankingVersion = require('../models/RankingVersion');
+const Appeal = require('../models/Appeal');
+const AuditLog = require('../models/AuditLog');
+const IdempotencyRecord = require('../models/IdempotencyRecord');
 const { todayKarachi, addDaysToDateStr, karachiToInstant } = require('../utils/time');
 
 const SEED_TODAY = todayKarachi();
@@ -35,6 +47,8 @@ const USERS = [
   { name: 'Bilal Ahmed', email: 'organizer1@techfest.edu', role: 'organizer', passwordEnv: 'SEED_ORGANIZER1_PASSWORD' },
   { name: 'Sara Malik', email: 'organizer2@techfest.edu', role: 'organizer', passwordEnv: 'SEED_ORGANIZER2_PASSWORD' },
   { name: 'Dr. Hamza Raza', email: 'judge@techfest.edu', role: 'judge', passwordEnv: 'SEED_JUDGE_PASSWORD' },
+  { name: 'Judge Two', email: 'judge2@techfest.edu', role: 'judge', passwordEnv: 'SEED_JUDGE2_PASSWORD' },
+  { name: 'Judge Three', email: 'judge3@techfest.edu', role: 'judge', passwordEnv: 'SEED_JUDGE3_PASSWORD' },
   {
     name: 'Ali Raza',
     email: 'participant1@techfest.edu',
@@ -138,7 +152,23 @@ async function seed() {
       { archivedAt: null },
       { $set: { archivedAt } }
     );
-    await Promise.all([User.deleteMany({}), Event.deleteMany({}), Festival.deleteMany({})]);
+    await Promise.all([
+      User.deleteMany({}),
+      Event.deleteMany({}),
+      Festival.deleteMany({}),
+      Venue.deleteMany({}),
+      EventAllocation.deleteMany({}),
+      EntryInvoice.deleteMany({}),
+      PaymentSubmission.deleteMany({}),
+      RefundInstallment.deleteMany({}),
+      EntryAttendance.deleteMany({}),
+      JudgeAssignment.deleteMany({}),
+      Evaluation.deleteMany({}),
+      RankingVersion.deleteMany({}),
+      Appeal.deleteMany({}),
+      AuditLog.deleteMany({}),
+      IdempotencyRecord.deleteMany({}),
+    ]);
   }
 
   const credentials = new Map();
@@ -185,9 +215,24 @@ async function seed() {
     datesLocked: true,
   });
 
+  const venues = [
+    { code: 'HALL1', name: 'Main Hall', seats: 100 },
+    { code: 'LAB1', name: 'Technology Lab', seats: 100 },
+    { code: 'STUDIO1', name: 'Design Studio', seats: 100 },
+  ];
+  const createdVenues = {};
+  for (const venue of venues) {
+    const created = await Venue.create(venue);
+    createdVenues[venue.code] = created;
+  }
+
   for (const [index, e] of EVENTS.entries()) {
     const timeSlot = 9 + Math.floor(index / 3);
-    await Event.create({
+    const eventDate = addDaysToDateStr(FIRST_DATE, index % 3);
+    const eventStartTime = `${String(timeSlot).padStart(2, '0')}:00`;
+    const eventEndTime = `${String(timeSlot + 1).padStart(2, '0')}:00`;
+    const venueCode = index % 2 === 0 ? 'HALL1' : 'LAB1';
+    const event = await Event.create({
       code: e.code,
       title: e.title,
       description:
@@ -199,13 +244,29 @@ async function seed() {
       fee: e.fee,
       opening: karachiToInstant(e.opening),
       closing: karachiToInstant(e.closing),
-      eventDate: addDaysToDateStr(FIRST_DATE, index % 3),
-      eventStartTime: `${String(timeSlot).padStart(2, '0')}:00`,
-      eventEndTime: `${String(timeSlot + 1).padStart(2, '0')}:00`,
-      venue: index % 2 === 0 ? 'Main Hall' : 'Technology Lab',
+      eventDate,
+      eventStartTime,
+      eventEndTime,
+      venue: e.published ? createdVenues[venueCode].name : '',
+      venueId: e.published ? createdVenues[venueCode]._id : undefined,
+      scheduleStatus: e.published ? 'scheduled' : 'unscheduled',
+      scheduleVersion: e.published ? 1 : 0,
+      scheduledDay: e.published ? eventDate : undefined,
+      scheduledStart: e.published ? karachiToInstant(`${eventDate}T${eventStartTime}`) : undefined,
+      scheduledEnd: e.published ? karachiToInstant(`${eventDate}T${eventEndTime}`) : undefined,
       organizer: createdUsers[e.organizerEmail]._id,
       published: e.published,
     });
+    if (e.published) {
+      await EventAllocation.create({
+        event: event._id,
+        venue: createdVenues[venueCode]._id,
+        day: eventDate,
+        start: event.scheduledStart,
+        end: event.scheduledEnd,
+        version: 1,
+      });
+    }
   }
 
   console.log('Seed complete.');

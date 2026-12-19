@@ -3,6 +3,9 @@ const EventEntry = require('../models/EventEntry');
 const EventRegistration = require('../models/EventRegistration');
 const EntryMember = require('../models/EntryMember');
 const Notification = require('../models/Notification');
+const { ensureInvoice } = require('./paymentService');
+const { entryScheduleConflicts } = require('./scheduleService');
+const { requireFestival } = require('./festivalService');
 const DIVISION_RANK = { B: 0, A: 1, C: 2 };
 const PARTICIPANT_ALLOWANCE = 5;
 
@@ -67,6 +70,10 @@ async function canConfirmEntry(entry, session) {
       return false;
     }
   }
+  const event = await Event.findById(entry.event).session(session);
+  if (event && (await entryScheduleConflicts(event, entry.members, session)).length) {
+    return false;
+  }
   return true;
 }
 
@@ -86,10 +93,13 @@ async function notifyEntryMembers(entry, kind, message, dedupePrefix, session, o
 }
 
 async function confirmWaitingEntry(entry, session) {
-  const now = new Date();
+  const festival = await requireFestival(session);
+  const now = festival.clock;
   entry.status = 'confirmed';
   entry.confirmedAt = now;
   await entry.save({ session });
+  const event = await Event.findById(entry.event).session(session);
+  await ensureInvoice(entry, event, session);
   await notifyEntryMembers(
     entry,
     'entry_promoted',
@@ -135,6 +145,7 @@ async function settleAllWaitingClaims(clock, session) {
   while (true) {
     const events = await Event.find({
       published: true,
+      canceledAt: null,
       opening: { $lte: clock },
       closing: { $gt: clock },
     })

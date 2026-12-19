@@ -84,7 +84,7 @@ async function createTeam({ eventCode, user, name }) {
       name: participant.name,
       email: participant.email,
       division: participant.division,
-      joinedAt: new Date(),
+      joinedAt: festival.clock,
     };
     const [team] = await CompetitionTeam.create([{
       event: event._id,
@@ -136,7 +136,7 @@ async function inviteParticipant({ eventCode, teamId, user, email }) {
       active: true,
     }).session(session);
     if (existingMembership) throw new HttpError(409, 'This participant already belongs to a team for the competition.');
-    const now = new Date();
+    const now = festival.clock;
     const [invitation] = await Invitation.create([{
       event: event._id,
       eventCode: event.code,
@@ -186,7 +186,7 @@ async function decideInvitation({ invitationId, user, decision }) {
     if (!team) throw new HttpError(409, 'The invited team no longer exists.');
     if (team.lockedByEntry) throw new HttpError(409, 'The team roster is locked while its entry is active.');
 
-    const now = new Date();
+    const now = festival.clock;
     if (decision === 'revoke') {
       invitation.status = 'revoked';
       invitation.decidedAt = now;
@@ -285,7 +285,7 @@ async function leaveTeam({ teamId, user }) {
     if (team.lockedByEntry) throw new HttpError(409, 'The roster is locked while the team has an active entry.');
     if (team.captain.equals(user._id)) throw new HttpError(409, 'Transfer captaincy before leaving the team.');
 
-    const now = new Date();
+    const now = festival.clock;
     membership.active = false;
     membership.leftAt = now;
     await membership.save({ session });

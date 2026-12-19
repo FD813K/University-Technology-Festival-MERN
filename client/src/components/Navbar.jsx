@@ -14,19 +14,24 @@ function roleLinks(user) {
         { to: '/profile', label: 'My Profile' },
         { to: '/teams', label: 'My Teams' },
         { to: '/notifications', label: 'Notifications' },
+        { to: '/statements', label: 'Statements' },
       ];
     case 'organizer':
       return [
         { to: '/organizer', label: 'Organizer Dashboard' },
         { to: '/organizer/events', label: 'Manage Events' },
+        { to: '/organizer/program', label: 'Program' },
       ];
     case 'admin':
       return [
         { to: '/admin', label: 'Admin Dashboard' },
         { to: '/admin/users', label: 'Users' },
+        { to: '/admin/task3', label: 'Task 3 Control' },
       ];
+    case 'judge':
+      return [{ to: '/judge', label: 'Judge Dashboard' }];
     default:
-      return []; // judges see Home/Events only
+      return [];
   }
 }
 

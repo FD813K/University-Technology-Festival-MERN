@@ -83,6 +83,21 @@ const eventSchema = new mongoose.Schema(
       validate: { validator: (value) => value === undefined || EVENT_TIME_RE.test(value), message: 'Event end time must be valid Pakistan time with one-minute precision (HH:mm).' },
     },
     venue: { type: String, trim: true },
+    venueId: { type: mongoose.Schema.Types.ObjectId, ref: 'Venue' },
+    scheduleVersion: { type: Number, default: 0, min: 0 },
+    scheduledDay: { type: String, trim: true },
+    scheduledStart: { type: Date },
+    scheduledEnd: { type: Date },
+    scheduleStatus: {
+      type: String,
+      enum: ['unscheduled', 'scheduled'],
+      default: 'unscheduled',
+    },
+    attendanceOpenedAt: { type: Date },
+    attendanceFinalizedAt: { type: Date },
+    canceledAt: { type: Date },
+    canceledBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    cancellationReason: { type: String, trim: true },
     organizer: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
@@ -109,6 +124,9 @@ eventSchema.pre('validate', function () {
     this.invalidate('eventEndTime', 'Event start time must precede event end time.');
   }
 });
+
+eventSchema.index({ published: 1, scheduleStatus: 1, scheduledDay: 1 });
+eventSchema.index({ venueId: 1, scheduledStart: 1, scheduledEnd: 1 });
 
 module.exports = mongoose.model('Event', eventSchema);
 module.exports.FORMATS = FORMATS;

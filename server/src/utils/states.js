@@ -4,14 +4,15 @@
  * The real wall clock is never consulted.
  */
 
-const PUBLIC_STATES = ['Upcoming', 'Open', 'Closed'];
-const STATE_RANK = { Upcoming: 0, Open: 1, Closed: 2 };
+const PUBLIC_STATES = ['Upcoming', 'Open', 'Closed', 'Canceled'];
+const STATE_RANK = { Upcoming: 0, Open: 1, Closed: 2, Canceled: 3 };
 
 /**
  * Half-open window semantics: Open from the opening instant until
  * immediately before closing; Closed from the closing instant onward.
  */
 function eventState(event, clock) {
+  if (event.canceledAt) return 'Canceled';
   if (!event.published) return 'Draft';
   if (clock.getTime() < event.opening.getTime()) return 'Upcoming';
   if (clock.getTime() < event.closing.getTime()) return 'Open';

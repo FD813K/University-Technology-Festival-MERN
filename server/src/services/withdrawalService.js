@@ -5,11 +5,14 @@ const EventRegistration = require('../models/EventRegistration');
 const EntryMember = require('../models/EntryMember');
 const CompetitionTeam = require('../models/CompetitionTeam');
 const Notification = require('../models/Notification');
+const EntryInvoice = require('../models/EntryInvoice');
+const PaymentSubmission = require('../models/PaymentSubmission');
 const { eventState } = require('../utils/states');
 const { HttpError } = require('../middleware/auth');
 const { requireFestival, withFestivalTransaction } = require('./festivalService');
 const { processDueClosings, processDueClosingsInSession } = require('./closingService');
 const { settleAllWaitingClaims } = require('./entryService');
+const { roundHalfUp } = require('../utils/task3Rules');
 
 async function withdrawEntry({ entryId, eventId, user, reason }) {
   if (!mongoose.isValidObjectId(entryId)) throw new HttpError(400, 'Entry identifier is invalid.');
@@ -47,7 +50,7 @@ async function withdrawEntry({ entryId, eventId, user, reason }) {
       if (!legacyEvent.published || eventState(legacyEvent, currentFestival.clock) !== 'Open') {
         throw new HttpError(409, 'Entries may be withdrawn only before registration closes.');
       }
-      const now = new Date();
+      const now = currentFestival.clock;
       legacy.legacyStatus = 'withdrawn';
       legacy.withdrawnAt = now;
       legacy.withdrawalReason = legacyReason;
@@ -86,13 +89,30 @@ async function withdrawEntry({ entryId, eventId, user, reason }) {
       throw new HttpError(409, 'Entries may be withdrawn only before registration closes.');
     }
 
-    const now = new Date();
+    const now = currentFestival.clock;
     const hadConfirmedPlace = entry.status === 'confirmed';
     entry.status = 'withdrawn';
     entry.active = false;
     entry.withdrawnAt = now;
     entry.withdrawalReason = withdrawalReason;
     await entry.save({ session });
+    const invoice = await EntryInvoice.findOne({ entry: entry._id }).session(session);
+    if (invoice) {
+      if (hadConfirmedPlace && invoice.verifiedAmount > 0) {
+        const entitlement = isOwner
+          ? invoice.verifiedAmount
+          : roundHalfUp(invoice.verifiedAmount * 0.7);
+        invoice.refundEntitlement = entitlement;
+      }
+      invoice.balance = 0;
+      invoice.status = 'settled';
+      await invoice.save({ session });
+      await PaymentSubmission.updateMany(
+        { entry: entry._id, status: 'pending' },
+        { $set: { status: 'rejected', reason: 'Voided by withdrawal.', decidedAt: now } },
+        { session }
+      );
+    }
     await EntryMember.updateMany(
       { entry: entry._id, active: true },
       { $set: { active: false, deactivatedAt: now } },

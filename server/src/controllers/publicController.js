@@ -1,5 +1,6 @@
 const Event = require('../models/Event');
 const EventRegistration = require('../models/EventRegistration');
+const Venue = require('../models/Venue');
 const EntryMember = require('../models/EntryMember');
 const { eventState, sortCatalog } = require('../utils/states');
 const { requireFestival, festivalDates } = require('../services/festivalService');
@@ -28,6 +29,16 @@ function publicEventJSON(event, clock) {
     eventStartTime: event.eventStartTime || null,
     eventEndTime: event.eventEndTime || null,
     venue: event.venue || '',
+    venueId: event.venueId?._id || event.venueId || null,
+    venueCode: event.venueId?.code || null,
+    venueName: event.venueId?.name || event.venue || null,
+    scheduledDay: event.scheduledDay || null,
+    scheduledStart: event.scheduledStart ? event.scheduledStart.toISOString() : null,
+    scheduledEnd: event.scheduledEnd ? event.scheduledEnd.toISOString() : null,
+    scheduleStatus: event.scheduleStatus || 'unscheduled',
+    scheduleVersion: event.scheduleVersion || 0,
+    canceledAt: event.canceledAt ? event.canceledAt.toISOString() : null,
+    cancellationReason: event.cancellationReason || null,
     state: eventState(event, clock),
     organizer: event.organizer && event.organizer.name ? event.organizer.name : undefined,
   };
@@ -99,7 +110,7 @@ async function catalog(req, res, next) {
     const festival = await requireFestival();
     await processDueClosings(festival.clock);
     const clock = festival.clock;
-    const { search, format, state, sort, order } = req.query;
+    const { search, format, state, sort, order, day, venue } = req.query;
     if (sort && !['fee', 'closing'].includes(sort)) {
       throw new HttpError(400, 'Sort must be fee or closing.');
     }
@@ -123,10 +134,25 @@ async function catalog(req, res, next) {
       query.title = { $regex: escaped, $options: 'i' };
     }
 
-    let events = await Event.find(query).populate('organizer', 'name');
+    if (day) {
+      if (!festivalDates(festival.firstDate).includes(day)) {
+        throw new HttpError(400, 'Day filter must be one of the three festival dates.');
+      }
+      query.scheduledDay = day;
+    }
+    if (venue) {
+      const selectedVenue = await Venue.findOne({
+        code: String(venue).trim().toUpperCase(),
+      }).lean();
+      if (!selectedVenue) throw new HttpError(404, 'Venue not found.');
+      query.venueId = selectedVenue._id;
+    }
+    let events = await Event.find(query)
+      .populate('organizer', 'name')
+      .populate('venueId', 'code name');
     if (state) {
-      if (!['Upcoming', 'Open', 'Closed'].includes(state)) {
-        throw new HttpError(400, 'State filter must be Upcoming, Open or Closed.');
+      if (!['Upcoming', 'Open', 'Closed', 'Canceled'].includes(state)) {
+        throw new HttpError(400, 'State filter must be Upcoming, Open, Closed or Canceled.');
       }
       events = events.filter((e) => eventState(e, clock) === state);
     }
@@ -160,7 +186,9 @@ async function eventDetails(req, res, next) {
     await processDueClosings(festival.clock);
     const clock = festival.clock;
     const code = String(req.params.code || '').toUpperCase();
-    const event = await Event.findOne({ code }).populate('organizer', 'name');
+    const event = await Event.findOne({ code })
+      .populate('organizer', 'name')
+      .populate('venueId', 'code name');
     if (!event) throw new HttpError(404, `No event found with code ${code}.`);
 
     if (!event.published) {

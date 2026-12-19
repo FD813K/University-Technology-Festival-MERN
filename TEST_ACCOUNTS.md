@@ -8,7 +8,9 @@ development database when preparing these accounts.
 | `admin@techfest.edu` | Administrator | Festival clock/configuration, user list and controls |
 | `organizer1@techfest.edu` | Organizer | Manage events owned by organizer 1 and view entries |
 | `organizer2@techfest.edu` | Organizer | Manage events owned by organizer 2 and view entries |
-| `judge@techfest.edu` | Judge | Verify the judge's permitted access |
+| `judge@techfest.edu` | Judge 1 | Assigned competition evaluation and private drafts |
+| `judge2@techfest.edu` | Judge 2 | Assigned competition evaluation and private drafts |
+| `judge3@techfest.edu` | Judge 3 | Assigned competition evaluation and private drafts |
 | `participant1@techfest.edu` | Participant (Division A) | Registration, teams, invitations, waiting list and notifications |
 | `participant2@techfest.edu` | Participant (Division B) | Cross-account team and invitation flows |
 
@@ -21,7 +23,7 @@ For a fresh local test database:
 
 1. Configure `MONGO_URI` in `server/.env` to point to a dedicated disposable
    MongoDB replica set. Do not use production or personal data.
-2. Leave the six `SEED_*_PASSWORD` variables unset for a local development
+2. Leave the eight `SEED_*_PASSWORD` variables unset for a local development
    seed, then run:
 
    ```powershell
@@ -40,6 +42,8 @@ SEED_ADMIN_PASSWORD=
 SEED_ORGANIZER1_PASSWORD=
 SEED_ORGANIZER2_PASSWORD=
 SEED_JUDGE_PASSWORD=
+SEED_JUDGE2_PASSWORD=
+SEED_JUDGE3_PASSWORD=
 SEED_PARTICIPANT1_PASSWORD=
 SEED_PARTICIPANT2_PASSWORD=
 ```

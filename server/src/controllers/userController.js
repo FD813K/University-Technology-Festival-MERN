@@ -60,6 +60,7 @@ async function listUsers(req, res, next) {
       if (!['participant', 'organizer', 'judge', 'admin'].includes(role)) {
         throw new HttpError(400, 'Role filter is invalid.');
       }
+
       query.role = role;
     }
     let users = await User.find(query).sort({ role: 1, name: 1 }).lean();
@@ -81,6 +82,19 @@ async function listUsers(req, res, next) {
         createdAt: u.createdAt,
       })),
     });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function listJudges(req, res, next) {
+  try {
+    const judges = await User.find({ role: 'judge' }).sort({ name: 1 }).lean();
+    res.json({ judges: judges.map((judge) => ({
+      id: judge._id,
+      name: judge.name,
+      email: judge.email,
+    })) });
   } catch (err) {
     next(err);
   }
@@ -265,6 +279,7 @@ async function updateMyProfile(req, res, next) {
 module.exports = {
   createUser,
   listUsers,
+  listJudges,
   participantDashboard,
   updateMyProfile,
 };

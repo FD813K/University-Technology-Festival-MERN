@@ -10,6 +10,7 @@ const { withFestivalTransaction } = require('./festivalService');
 async function processDueClosingsInSession(through, session) {
   const events = await Event.find({
     published: true,
+    canceledAt: null,
     closing: { $lte: through },
     $or: [{ closingProcessedAt: { $exists: false } }, { closingProcessedAt: null }],
   })
@@ -92,6 +93,7 @@ async function processDueClosingsInSession(through, session) {
 async function processDueClosings(through) {
   const hasDueClosing = await Event.exists({
     published: true,
+    canceledAt: null,
     closing: { $lte: through },
     $or: [{ closingProcessedAt: { $exists: false } }, { closingProcessedAt: null }],
   });

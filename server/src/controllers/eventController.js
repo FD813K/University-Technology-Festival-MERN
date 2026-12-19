@@ -234,6 +234,7 @@ async function update(req, res, next) {
       const festival = await requireFestival();
       const clock = festival.clock;
       const event = await findOwnEvent(req);
+      if (event.canceledAt) throw new HttpError(409, 'A canceled event cannot be reopened or edited.');
       const body = req.body || {};
       const state = eventState(event, clock);
       const problems = [];
@@ -344,6 +345,7 @@ async function publish(req, res, next) {
       const festival = await requireFestival();
       const clock = festival.clock;
       const event = await findOwnEvent(req);
+      if (event.canceledAt) throw new HttpError(409, 'A canceled event cannot be republished.');
       if (event.published) throw new HttpError(400, 'This event is already published.');
       if (clock.getTime() >= event.opening.getTime()) {
         throw new HttpError(400, 'Publication is permitted only before the event opening time. Advance Clock cannot make a draft event publishable after its opening.');
@@ -407,6 +409,7 @@ async function unpublish(req, res, next) {
     const result = await withFestivalMutationLock(async () => {
       const festival = await requireFestival();
       const event = await findOwnEvent(req);
+      if (event.canceledAt) throw new HttpError(409, 'A canceled event cannot be unpublished.');
       if (!event.published) throw new HttpError(400, 'This event is already a draft.');
       const state = eventState(event, festival.clock);
       if (state !== 'Upcoming') {
@@ -438,6 +441,7 @@ async function remove(req, res, next) {
     const result = await withFestivalMutationLock(async () => {
       await requireFestival();
       const event = await findOwnEvent(req);
+      if (event.canceledAt) throw new HttpError(409, 'A canceled event cannot be deleted.');
       if (event.published) {
         throw new HttpError(409, 'Only draft events can be deleted. Unpublish an upcoming event first.');
       }

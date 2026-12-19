@@ -156,10 +156,14 @@ export default function EventDetails() {
             ['Waiting list', `${event.queueSize ?? 0} entries`],
             ['Entry fee', `PKR ${event.fee.toLocaleString('en-PK')}`],
             ['Organizer', event.organizer || '—'],
-            ['Event date', event.eventDate || 'To be announced'],
-            ['Event start time', event.eventStartTime ? `${event.eventStartTime} PKT` : 'To be announced'],
-            ['Event end time', event.eventEndTime ? `${event.eventEndTime} PKT` : 'To be announced'],
-            ['Venue', event.venue || 'To be announced'],
+            ['Event date', event.scheduledDay || event.eventDate || 'Unscheduled'],
+            ['Event start time', event.scheduledStart
+              ? `${new Date(event.scheduledStart).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Karachi' })} PKT`
+              : event.eventStartTime ? `${event.eventStartTime} PKT` : 'To be announced'],
+            ['Event end time', event.scheduledEnd
+              ? `${new Date(event.scheduledEnd).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Karachi' })} PKT`
+              : event.eventEndTime ? `${event.eventEndTime} PKT` : 'To be announced'],
+            ['Venue', event.venueName || event.venue || 'To be announced'],
             ['Registration opens', event.openingDisplay],
             ['Registration closes', event.closingDisplay],
             ['Registration state', event.state],

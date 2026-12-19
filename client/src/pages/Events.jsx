@@ -4,7 +4,7 @@ import api, { errorMessage } from '../api/client';
 import EventCard from '../components/EventCard';
 import Pagination from '../components/Pagination';
 
-const DEFAULTS = { search: '', format: '', state: '', sort: '', order: 'asc', page: 1 };
+const DEFAULTS = { search: '', format: '', state: '', day: '', venue: '', sort: '', order: 'asc', page: 1 };
 
 export default function Events() {
   const [params, setParams] = useSearchParams();
@@ -12,6 +12,8 @@ export default function Events() {
     search: params.get('search') || '',
     format: params.get('format') || '',
     state: params.get('state') || '',
+    day: params.get('day') || '',
+    venue: params.get('venue') || '',
     sort: params.get('sort') || '',
     order: params.get('order') || 'asc',
     page: parseInt(params.get('page') || '1', 10) || 1,
@@ -54,6 +56,8 @@ export default function Events() {
       filters.search !== '' ||
       filters.format !== '' ||
       filters.state !== '' ||
+      filters.day !== '' ||
+      filters.venue !== '' ||
       filters.sort !== '' ||
       filters.order !== 'asc',
     [filters]
@@ -68,6 +72,14 @@ export default function Events() {
           <p className="mt-1 text-sm text-zinc-400">
             {data ? `${data.total} event${data.total === 1 ? '' : 's'} found` : 'Loading…'}
           </p>
+        </div>
+        <div>
+          <label className="label" htmlFor="day">Festival day</label>
+          <input id="day" className="input" type="date" value={filters.day} onChange={(e) => update({ day: e.target.value })} />
+        </div>
+        <div>
+          <label className="label" htmlFor="venue">Venue code</label>
+          <input id="venue" className="input" placeholder="e.g. HALL1" value={filters.venue} onChange={(e) => update({ venue: e.target.value })} />
         </div>
         <button type="button" className="btn btn-secondary" onClick={clearFilters}>
           Clear Filters
@@ -116,6 +128,7 @@ export default function Events() {
             <option value="Upcoming">Upcoming</option>
             <option value="Open">Open</option>
             <option value="Closed">Closed</option>
+            <option value="Canceled">Canceled</option>
           </select>
         </div>
         <div className="grid grid-cols-2 gap-2">

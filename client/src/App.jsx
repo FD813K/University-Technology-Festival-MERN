@@ -15,6 +15,11 @@ import Users from './pages/Users';
 import Teams from './pages/Teams';
 import Notifications from './pages/Notifications';
 import OrganizerEventEntries from './pages/OrganizerEventEntries';
+import ParticipantStatements from './pages/ParticipantStatements';
+import OrganizerProgram from './pages/OrganizerProgram';
+import JudgeDashboard from './pages/JudgeDashboard';
+import AdminTask3 from './pages/AdminTask3';
+import Results from './pages/Results';
 
 export default function App() {
   return (
@@ -23,6 +28,7 @@ export default function App() {
         <Route path="/" element={<Home />} />
         <Route path="/events" element={<Events />} />
         <Route path="/events/:code" element={<EventDetails />} />
+        <Route path="/results/:code" element={<Results />} />
         <Route path="/signin" element={<SignIn />} />
         <Route path="/register" element={<Register />} />
 
@@ -59,6 +65,14 @@ export default function App() {
           }
         />
         <Route
+          path="/statements"
+          element={
+            <RequireRole roles={['participant']}>
+              <ParticipantStatements />
+            </RequireRole>
+          }
+        />
+        <Route
           path="/organizer"
           element={
             <RequireRole roles={['organizer']}>
@@ -83,6 +97,22 @@ export default function App() {
           }
         />
         <Route
+          path="/organizer/program"
+          element={
+            <RequireRole roles={['organizer']}>
+              <OrganizerProgram />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/judge"
+          element={
+            <RequireRole roles={['judge']}>
+              <JudgeDashboard />
+            </RequireRole>
+          }
+        />
+        <Route
           path="/admin"
           element={
             <RequireRole roles={['admin']}>
@@ -95,6 +125,14 @@ export default function App() {
           element={
             <RequireRole roles={['admin']}>
               <Users />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/admin/task3"
+          element={
+            <RequireRole roles={['admin']}>
+              <AdminTask3 />
             </RequireRole>
           }
         />

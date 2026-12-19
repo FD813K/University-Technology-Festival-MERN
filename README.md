@@ -1,6 +1,6 @@
 # University Technology Festival (UTFF)
 
-UTFF is a MERN application for managing a university technology festival: public event discovery, participant registration, organizer-owned event management, and administrator controls for users and the stored festival clock.
+UTFF is a MERN application for managing a university technology festival: public discovery, participant registration, team entry, program scheduling, simulated payment and refunds, attendance, judging, rankings, appeals, organizer management, and administrator controls.
 
 ## Technology
 
@@ -10,7 +10,7 @@ UTFF is a MERN application for managing a university technology festival: public
 
 ## Application views
 
-The application retains all 11 Task 1 views and their direct routes: Home, Events, Event Details, Sign In, Register, Participant Dashboard, My Profile, Organizer Dashboard, Manage Events, Admin Dashboard, and Users. Task 2 adds Teams, Notifications, and Organizer Event Entries views without replacing the Task 1 flows. The frontend guards restricted routes, and the API independently enforces authentication and roles.
+The application retains the Task 1 views and direct routes. Task 2 adds Teams, Notifications, and Organizer Event Entries. Task 3 adds Statements, Organizer Program, Judge Dashboard, Public Results, and Administrator Task 3 Control views. The frontend guards restricted routes, and the API independently enforces authentication, roles, ownership and event access.
 
 Public registration creates participants only. Administrators create organizer and judge accounts from Users. Existing `organizer_pending` records, if any, remain unprivileged for compatibility; the application no longer creates or approves these accounts.
 
@@ -58,6 +58,52 @@ Each event also has a separate occurrence schedule: an event date within the fes
 - Task 2 mutations are serialized through a shared database-backed festival lock and MongoDB transactions. Validation and writes—including entry records, allowance/capacity decisions, roster locking, invitation outcomes, notices, and waiting-claim promotions—commit together or roll back together. These rules also apply to simultaneous requests.
 - Task 2 requires MongoDB transactions. Use a replica set (including a single-member replica set) or a sharded cluster; a standalone MongoDB server is not supported. The embedded local demo uses a single-member replica set.
 
+### Task 3 program, finance, attendance, judging, and appeals
+
+Task 3 turns confirmed entries into a complete festival program and assessment workflow.
+
+#### Public program and scheduling
+
+- Visitors can browse events by festival day and venue code, open an event, and see capacity, vacancies, queue size and schedule. A published event awaiting allocation remains registerable and is identified as unscheduled.
+- Administrators create unique venue codes/names with positive seat counts. A workshop requires one seat per advertised place; a competition requires four seats for every admitted team. Reducing venue capacity is rejected if it would invalidate an existing allocation.
+- Organizers allocate or move only their own published events. A session is on one festival day, starts/ends on the hour or half hour between 09:00 and 18:00 PKT, and has positive duration. Back-to-back sessions are allowed. Venue, confirmed participant and assigned judge overlaps are rejected. A move requires the current allocation version; stale moves leave the original program unchanged.
+- Schedule conflicts identify the affected event/allocation records to the organizer without exposing another event's private roster. First allocation and each successful move notify confirmed participants.
+- A conflict involving a member prevents confirmation, but it does not prevent joining a full event's queue. Schedule changes and withdrawals settle eligible waiting claims across open events using the Task 2 fee/code and division/queue priorities.
+
+#### Invoices and simulated payments
+
+- Every confirmed entry has one invoice, including entries confirmed before the program was released. The invoice retains the original fee, original confirmation time, discount, rounded charge, verified amount, balance, refund entitlement and paid refunds.
+- Confirmation strictly before the registration-window midpoint receives a 10% discount. The original confirmation time controls the charge even after waiting-list promotion. Rupee rounding uses nearest whole rupee with halves rounded up.
+- The workshop entrant or recorded team captain submits a simulated payment for the complete outstanding balance. A zero-charge invoice settles immediately. Every submitted roster member retains statement access after withdrawal.
+- References are trimmed, case-normalized and unique across the festival, including rejected submissions. Only one submission can be pending per entry. A settled invoice rejects further payment. Administrators verify or reject pending payments and record rejection reasons.
+- Payment and refund operations use transactions and idempotency. Refund installments require distinct transaction IDs and cannot exceed the unpaid entitlement.
+
+#### Attendance and cancellation
+
+- After registration closes, an organizer opens attendance for a scheduled event. The operation fixes the venue, session and roster. Every confirmed member receives a present or absent decision before finalization. Present is allowed only for a fully settled entry. Final attendance cannot be revised.
+- Voluntary withdrawal creates a 70% refund entitlement from the verified amount; organizer withdrawal creates a full entitlement. Outstanding balances and pending submissions are voided. Later registrations receive separate statements.
+- An administrator may cancel a published event until attendance opens. Cancellation releases venue and judge commitments, withdraws active entries, expires pending invitations, removes the session and preserves the public cancellation record. Eligible claims elsewhere are settled without admitting anyone to the canceled event.
+- Every verified payment for a canceled event becomes fully refundable, including payments on previously withdrawn entries. Cancellation replaces earlier entitlement and deducts already-paid refunds. Pending payments are distinguished from verified payments and are voided.
+
+#### Judging, ranking, and appeals
+
+- A scheduled competition requires exactly three distinct judges selected by its organizer. Judge assignments become fixed when the first evaluation is submitted. Judges see only assigned competitions and eligible teams.
+- Teams qualify only when their recorded captain and at least 75% of their submitted roster are present; the required headcount is rounded up. Excluded teams receive a reason and no rank.
+- Judges save private drafts and submit whole scores for Design, Execution and Impact. Submitted versions preserve author and festival time. Revisions before publication create new submitted versions without replacing the prior version.
+- Publication requires every eligible team to have three submitted evaluations and at least one qualifying team. The server averages current judge submissions, applies weights of 20%/35%/45%, ranks by unrounded total, then unrounded Impact, then original entry submission order, and displays scores to two decimals with halves rounded up.
+- Only the event owner publishes. Publication locks ordinary edits, creates the first immutable ranking, and notifies every eligible member. Visitors can select a competition and publication version.
+- The recorded captain may submit one appeal for one criterion per competition. The window starts at first publication and ends exactly 24 festival hours later. Timely appeals remain actionable after closing.
+- Administrators rule once per appeal with reasons. A superseded ranking is reviewed against the current version. Acceptance requires a different certified whole score and publishes one new ranking of all teams; rejection preserves the ranking. Affected participants are notified when rank or displayed score changes.
+
+#### Reports and audit trace
+
+- Participants inspect original fee, discount, charge, verified amount, balance, refund entitlement, installments and refund due. Administrators retrieve history by entry ID or payment reference.
+- Reports filter jointly by organizer and event and show entry counts by status, verified receipts, refunds paid, refunds outstanding and net cash retained.
+- Audit records trace allocations, payments, cancellations and rulings with actor, role, festival time and before/after values. Automated actions are identified as `System`.
+- The server computes all outcomes and enforces permissions. Independent sessions agree after refresh.
+
+See [API_OPERATIONS.md](./API_OPERATIONS.md) for the API operations used by the React application.
+
 ### Legacy registration migration
 
 The migration command is report-only unless an explicit approved manifest is supplied:
@@ -95,7 +141,7 @@ npm run migrate:legacy --prefix server -- --apply --approved-manifest <path-to-a
    - `PORT`: API port (default `5000`).
    - `CLIENT_ORIGIN`: trusted frontend origin(s) for cross-origin development/deployment.
    - `AUTO_SEED=1`: optional, seeds an empty database during that same API process. For an in-memory demo, leave `MONGO_URI` blank and use this option.
-   - `SEED_*_PASSWORD`: optional seed-account passwords. In production, set all six to distinct values of at least 12 characters before seeding.
+   - `SEED_*_PASSWORD`: optional seed-account passwords. In production, set all eight to distinct values of at least 12 characters before seeding.
 
 3. Start the frontend and backend:
 
@@ -113,14 +159,16 @@ With a configured persistent `MONGO_URI`, run:
 npm run seed
 ```
 
-The seed creates one administrator, two organizers, one judge, two participants, a configured festival, eight published events, and two drafts. Local seed passwords are randomly generated and printed once by the seed command; store them privately. In production, configure the six `SEED_*_PASSWORD` variables instead—the script does not print those passwords. Seed accounts are:
+The seed creates one administrator, two organizers, three judges, two participants, a configured festival, eight published events, and two drafts. Local seed passwords are randomly generated and printed once by the seed command; store them privately. In production, configure the eight `SEED_*_PASSWORD` variables instead—the script does not print those passwords. Seed accounts are:
 
 | Account | Role | Password |
 |---|---|---|
 | `admin@techfest.edu` | Administrator | Generated locally or set privately |
 | `organizer1@techfest.edu` | Organizer | Generated locally or set privately |
 | `organizer2@techfest.edu` | Organizer | Generated locally or set privately |
-| `judge@techfest.edu` | Judge | Generated locally or set privately |
+| `judge@techfest.edu` | Judge 1 | Generated locally or set privately |
+| `judge2@techfest.edu` | Judge 2 | Generated locally or set privately |
+| `judge3@techfest.edu` | Judge 3 | Generated locally or set privately |
 | `participant1@techfest.edu` | Participant | Generated locally or set privately |
 | `participant2@techfest.edu` | Participant | Generated locally or set privately |
 

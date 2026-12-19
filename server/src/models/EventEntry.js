@@ -38,6 +38,8 @@ const eventEntrySchema = new mongoose.Schema(
     confirmedAt: { type: Date },
     withdrawnAt: { type: Date },
     withdrawalReason: { type: String, trim: true },
+    canceledAt: { type: Date },
+    cancellationReason: { type: String, trim: true },
   },
   { timestamps: true }
 );
