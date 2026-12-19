@@ -9,8 +9,13 @@ export default function EventDetails() {
   const location = useLocation();
   const { user, loading: authLoading } = useAuth();
   const [event, setEvent] = useState(null);
+  const [teams, setTeams] = useState([]);
+  const [selectedTeam, setSelectedTeam] = useState('');
+  const [teamName, setTeamName] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
   const [error, setError] = useState('');
   const [registering, setRegistering] = useState(false);
+  const [teamBusy, setTeamBusy] = useState(false);
 
   useEffect(() => {
     if (authLoading) return;
@@ -18,24 +23,81 @@ export default function EventDetails() {
     setError('');
     api
       .get(`/events/${code}`)
-      .then((res) => setEvent(res.data.event))
+      .then(async (res) => {
+        setEvent(res.data.event);
+        if (user?.role === 'participant') {
+          const teamResponse = await api.get('/participant/teams');
+          const eventTeams = teamResponse.data.teams.filter(
+            (team) => team.active && team.event?.code === res.data.event.code
+          );
+          setTeams(eventTeams);
+          setSelectedTeam((current) => eventTeams.some((team) => team.id === current)
+            ? current
+            : eventTeams.find((team) => team.isCaptain)?.id || '');
+        } else {
+          setTeams([]);
+        }
+      })
       .catch((err) => setError(errorMessage(err)));
-  }, [authLoading, code]);
+  }, [authLoading, code, user?.role]);
 
   const registerForEvent = async () => {
     setRegistering(true);
     setError('');
     try {
-      const res = await api.post(`/participant/events/${code}/register`);
+      const res = await api.post(
+        `/participant/events/${code}/register`,
+        event.format === 'Competition' ? { teamId: selectedTeam } : {}
+      );
       setEvent((current) => ({
         ...current,
         isRegistered: true,
+        entryStatus: res.data.status,
         registeredCount: res.data.registeredCount,
+        occupancy: res.data.registeredCount,
+        vacancies: res.data.vacancies,
+        queueSize: res.data.queueSize,
       }));
+      if (event.format === 'Competition') {
+        setTeams((current) => current.map((team) =>
+          team.id === selectedTeam ? { ...team, locked: true, entryStatus: res.data.status } : team
+        ));
+      }
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setRegistering(false);
+    }
+  };
+
+  const createTeam = async (e) => {
+    e.preventDefault();
+    setTeamBusy(true);
+    setError('');
+    try {
+      const response = await api.post(`/participant/events/${code}/teams`, { name: teamName });
+      setTeamName('');
+      setSelectedTeam(response.data.team._id);
+      const current = await api.get('/participant/teams');
+      setTeams(current.data.teams.filter((team) => team.active && team.event?.code === event.code));
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setTeamBusy(false);
+    }
+  };
+
+  const invite = async (e) => {
+    e.preventDefault();
+    setTeamBusy(true);
+    setError('');
+    try {
+      await api.post(`/participant/events/${code}/teams/${selectedTeam}/invitations`, { email: inviteEmail });
+      setInviteEmail('');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setTeamBusy(false);
     }
   };
 
@@ -56,7 +118,13 @@ export default function EventDetails() {
   }
 
   const nextPath = encodeURIComponent(location.pathname);
-  const isFull = event.registeredCount >= event.capacity;
+  const selected = teams.find((team) => String(team.id) === String(selectedTeam));
+  const canSubmitTeam = Boolean(
+    selected?.isCaptain &&
+    selected.members.length >= 2 &&
+    selected.members.length <= 4 &&
+    !selected.locked
+  );
 
   return (
     <div className="mx-auto max-w-5xl">
@@ -83,8 +151,9 @@ export default function EventDetails() {
             ['Format', event.format],
             [
               'Capacity',
-              `${event.registeredCount} / ${event.capacity} ${event.format === 'Workshop' ? 'attendees' : 'teams'} registered`,
+              `${event.occupancy ?? event.registeredCount} / ${event.capacity} confirmed entries · ${event.vacancies ?? Math.max(0, event.capacity - event.registeredCount)} vacancies`,
             ],
+            ['Waiting list', `${event.queueSize ?? 0} entries`],
             ['Entry fee', `PKR ${event.fee.toLocaleString('en-PK')}`],
             ['Organizer', event.organizer || '—'],
             ['Event date', event.eventDate || 'To be announced'],
@@ -113,22 +182,84 @@ export default function EventDetails() {
           <div className="registration-actions">
             {error && <p className="notice notice-error">{error}</p>}
             {event.isRegistered ? (
-              <p className="notice notice-ok">You’re registered for this event.</p>
+              <p className="notice notice-ok">
+                {event.entryStatus === 'waiting'
+                  ? 'Your entry is on the waiting list.'
+                  : 'Your entry is confirmed.'}
+              </p>
             ) : event.state !== 'Open' ? (
               <p className="notice">
                 Registration is available while the event is open. Current state: {event.state}.
               </p>
-            ) : isFull ? (
-              <p className="notice notice-error">This event has reached its capacity.</p>
             ) : user?.role === 'participant' ? (
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={registerForEvent}
-                disabled={registering}
-              >
-                {registering ? 'Registering…' : 'Register to participate'}
-              </button>
+              event.format === 'Workshop' ? (
+                <div className="space-y-3">
+                  <p className="text-sm text-zinc-400">
+                    {event.remainingAllowance === 0 && event.vacancies > 0
+                      ? 'You have no confirmed-entry allowance remaining. You may still join the waiting list if the event is full.'
+                      : 'One workshop registration occupies one event place.'}
+                  </p>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={registerForEvent}
+                    disabled={registering}
+                  >
+                    {registering ? 'Submitting…' : event.vacancies === 0 ? 'Join waiting list' : 'Register for workshop'}
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {teams.length === 0 ? (
+                    <form className="flex flex-wrap gap-2" onSubmit={createTeam}>
+                      <input className="input min-w-48 flex-1" value={teamName} onChange={(e) => setTeamName(e.target.value)} maxLength={80} required placeholder="Team name" aria-label="Team name" />
+                      <button type="submit" className="btn btn-secondary" disabled={teamBusy || event.state !== 'Open'}>
+                        {teamBusy ? 'Creating…' : 'Form a team'}
+                      </button>
+                    </form>
+                  ) : (
+                    <>
+                      <label className="label" htmlFor="competition-team">Your competition team</label>
+                      <select id="competition-team" className="input" value={selectedTeam} onChange={(e) => setSelectedTeam(e.target.value)}>
+                        {teams.map((team) => (
+                          <option key={team.id} value={team.id}>{team.name} · {team.members.length}/4 members</option>
+                        ))}
+                      </select>
+                      {selected && (
+                        <div className="rounded-sm bg-ink-800 p-3 text-left">
+                          <p className="text-sm">Captain: {selected.members.find((member) => String(member.participant) === String(selected.captain))?.name || '—'}</p>
+                          <ul className="mt-2 space-y-1 text-sm text-zinc-400">
+                            {selected.members.map((member) => <li key={member.participant}>{member.name} · Division {member.division}</li>)}
+                          </ul>
+                          {selected.isCaptain && !selected.locked && selected.members.length < 4 && (
+                            <form className="mt-3 flex flex-wrap gap-2" onSubmit={invite}>
+                              <input className="input min-w-48 flex-1" type="email" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} required placeholder="Registered participant email" aria-label="Invite participant by email" />
+                              <button type="submit" className="btn btn-secondary" disabled={teamBusy}>{teamBusy ? 'Sending…' : 'Invite'}</button>
+                            </form>
+                          )}
+                        </div>
+                      )}
+                      {selected?.isCaptain && selected.members.length < 2 && (
+                        <p className="notice">Invite participants and wait for them to accept. A competition entry requires 2–4 accepted members.</p>
+                      )}
+                      {selected && !selected.isCaptain && (
+                        <p className="notice">Only the team captain may submit the entry.</p>
+                      )}
+                      {selected?.isCaptain && selected.members.length >= 2 && (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={registerForEvent}
+                          disabled={registering || !canSubmitTeam}
+                        >
+                          {registering ? 'Submitting…' : event.vacancies === 0 ? 'Submit team to waiting list' : 'Submit team entry'}
+                        </button>
+                      )}
+                    </>
+                  )}
+                  {teams.length === 0 && <p className="text-sm text-zinc-400">A competition team takes one place and has 2–4 accepted participants.</p>}
+                </div>
+              )
             ) : user ? (
               <>
                 <p className="notice">Only participant accounts can register for events.</p>

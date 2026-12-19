@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api, { errorMessage } from '../api/client';
 import RegistrationList from '../components/RegistrationList';
@@ -8,12 +8,19 @@ export default function ParticipantDashboard() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    api
-      .get('/participant/dashboard')
-      .then((res) => setData(res.data))
-      .catch((err) => setError(errorMessage(err)));
+  const load = useCallback(async () => {
+    try {
+      const response = await api.get('/participant/dashboard');
+      setData(response.data);
+      setError('');
+    } catch (requestError) {
+      setError(errorMessage(requestError));
+    }
   }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   if (error) {
     return (
@@ -24,7 +31,7 @@ export default function ParticipantDashboard() {
     return <div className="loading-state">Loading your festival dashboard…</div>;
   }
 
-  const { identity, personalInfo, festival, openEvents, myRegistrations = [] } = data;
+  const { identity, personalInfo, festival, openEvents, myRegistrations = [], allowance, unreadCount = 0 } = data;
 
   return (
     <div className="page-stack participant-page">
@@ -37,11 +44,24 @@ export default function ParticipantDashboard() {
         </p>
         </div>
         <Link to="/profile" className="btn btn-secondary">Edit My Profile</Link>
+        <div className="flex flex-wrap gap-2">
+          <Link to="/teams" className="btn btn-secondary">My Teams</Link>
+          <Link to="/notifications" className="btn btn-secondary">Notifications ({unreadCount})</Link>
+        </div>
       </div>
 
       <div className="dashboard-grid participant-dashboard-grid">
         <section className="card participant-card participant-info-card">
-          <p className="eyebrow">01 / Account</p>
+          <p className="eyebrow">01 / Allowance</p>
+          <h2 className="participant-card-title">Confirmed entries</h2>
+          <p className="mt-3 text-sm text-zinc-400">
+            {allowance?.confirmed ?? 0} of {allowance?.limit ?? 5} confirmed · {allowance?.remaining ?? 5} remaining
+          </p>
+          <p className="mt-2 text-sm text-zinc-500">Waiting-list entries do not use allowance.</p>
+        </section>
+
+        <section className="card participant-card participant-info-card">
+          <p className="eyebrow">02 / Account</p>
           <h2 className="participant-card-title">Personal information</h2>
           <dl className="participant-info-list">
             <div>
@@ -67,7 +87,7 @@ export default function ParticipantDashboard() {
         </section>
 
         <section className="card participant-card participant-info-card">
-          <p className="eyebrow">02 / Schedule</p>
+          <p className="eyebrow">03 / Schedule</p>
           <h2 className="participant-card-title">Festival information</h2>
           <dl className="participant-info-list">
             <div>
@@ -90,7 +110,7 @@ export default function ParticipantDashboard() {
         <section className="card participant-card participant-events-card">
           <div className="participant-events-heading">
             <div>
-              <p className="eyebrow">03 / Registration</p>
+              <p className="eyebrow">04 / Registration</p>
               <h2 className="participant-card-title">Open events</h2>
             </div>
             <span className="participant-open-count">
@@ -120,7 +140,7 @@ export default function ParticipantDashboard() {
                     </div>
                     <EventSchedule event={e} className="participant-event-schedule" />
                     <span className={e.isRegistered ? 'registration-chip' : 'participant-event-action'}>
-                      {e.isRegistered ? 'Registered' : 'View event'}
+                    {e.isRegistered ? (e.entryStatus === 'waiting' ? 'Waiting list' : 'Confirmed') : `${e.vacancies} places · ${e.queueSize} waiting`}
                       {!e.isRegistered && <span aria-hidden="true"> →</span>}
                     </span>
                   </Link>
@@ -131,7 +151,7 @@ export default function ParticipantDashboard() {
         </section>
       </div>
 
-      <RegistrationList registrations={myRegistrations} />
+      <RegistrationList registrations={myRegistrations} onWithdraw={load} />
     </div>
   );
 }

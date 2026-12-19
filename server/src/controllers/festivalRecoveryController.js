@@ -1,5 +1,10 @@
 const Event = require('../models/Event');
 const EventRegistration = require('../models/EventRegistration');
+const EventEntry = require('../models/EventEntry');
+const EntryMember = require('../models/EntryMember');
+const CompetitionTeam = require('../models/CompetitionTeam');
+const TeamMembership = require('../models/TeamMembership');
+const Invitation = require('../models/Invitation');
 const Festival = require('../models/Festival');
 const FestivalRecoveryAudit = require('../models/FestivalRecoveryAudit');
 const {
@@ -158,6 +163,8 @@ async function resetEntireFestival(req, res, next) {
       const festival = await getFestivalInSession(session);
       const eventCount = await Event.countDocuments({}).session(session);
       const registrationCount = await EventRegistration.countDocuments({}).session(session);
+      const entryCount = await EventEntry.countDocuments({}).session(session);
+      const archivedAt = new Date();
       const previousValue = {
         title: festival.title,
         firstDate: festival.firstDate,
@@ -165,6 +172,7 @@ async function resetEntireFestival(req, res, next) {
         datesLocked: festival.datesLocked,
         eventCount,
         registrationCount,
+        entryCount,
       };
       const newValue = {
         title: '',
@@ -173,9 +181,55 @@ async function resetEntireFestival(req, res, next) {
         datesLocked: false,
         eventCount: 0,
         registrationCount: 0,
+        entryCount: 0,
       };
 
-      const registrationDelete = await EventRegistration.deleteMany({}, { session });
+      const events = await Event.find({}, 'code title format fee').session(session);
+      for (const event of events) {
+        await EventRegistration.updateMany(
+          { event: event._id, archivedAt: null },
+          {
+            $set: {
+              archivedAt,
+              eventCodeSnapshot: event.code,
+              eventTitleSnapshot: event.title,
+              eventFormatSnapshot: event.format,
+              eventFeeSnapshot: event.fee,
+            },
+          },
+          { session }
+        );
+        await EventEntry.updateMany(
+          { event: event._id },
+          { $set: { active: false, archivedAt } },
+          { session }
+        );
+        await EntryMember.updateMany(
+          { event: event._id, active: true },
+          { $set: { active: false, deactivatedAt: archivedAt } },
+          { session }
+        );
+        await CompetitionTeam.updateMany(
+          { event: event._id },
+          { $set: { lockedByEntry: null } },
+          { session }
+        );
+        await TeamMembership.updateMany(
+          { event: event._id, active: true },
+          { $set: { active: false, leftAt: archivedAt } },
+          { session }
+        );
+        await Invitation.updateMany(
+          { event: event._id, status: 'pending' },
+          { $set: { status: 'expired', decidedAt: archivedAt } },
+          { session }
+        );
+      }
+      await EventRegistration.updateMany(
+        { archivedAt: null },
+        { $set: { archivedAt } },
+        { session }
+      );
       const eventDelete = await Event.deleteMany({}, { session });
       festival.title = '';
       festival.firstDate = '';
@@ -187,14 +241,16 @@ async function resetEntireFestival(req, res, next) {
       return {
         audit,
         eventsDeleted: eventDelete.deletedCount,
-        registrationsDeleted: registrationDelete.deletedCount,
+        registrationsArchived: registrationCount,
+        entriesArchived: entryCount,
       };
     });
 
     res.json({
       message: 'Festival reset completed. User accounts and recovery audit records were preserved.',
       eventsDeleted: result.eventsDeleted,
-      registrationsDeleted: result.registrationsDeleted,
+      registrationsArchived: result.registrationsArchived,
+      entriesArchived: result.entriesArchived,
       audit: result.audit,
     });
   } catch (err) {

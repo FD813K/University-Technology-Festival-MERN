@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const mongoose = require('mongoose');
 const Event = require('../src/models/Event');
 const EventRegistration = require('../src/models/EventRegistration');
+const EventEntry = require('../src/models/EventEntry');
 const festivalService = require('../src/services/festivalService');
 
 const controllerPath = require.resolve('../src/controllers/eventController');
@@ -34,6 +35,7 @@ async function withDeleteController(event, hasRegistrations, operation) {
   const original = {
     findById: Event.findById,
     exists: EventRegistration.exists,
+    entryExists: EventEntry.exists,
     requireFestival: festivalService.requireFestival,
     withFestivalMutationLock: festivalService.withFestivalMutationLock,
     controller: require.cache[controllerPath],
@@ -52,6 +54,7 @@ async function withDeleteController(event, hasRegistrations, operation) {
     context.registrationQuery = query;
     return hasRegistrations;
   };
+  EventEntry.exists = async () => false;
   festivalService.requireFestival = async () => {
     context.festivalCount += 1;
     return {};
@@ -71,6 +74,7 @@ async function withDeleteController(event, hasRegistrations, operation) {
   } finally {
     Event.findById = original.findById;
     EventRegistration.exists = original.exists;
+    EventEntry.exists = original.entryExists;
     festivalService.requireFestival = original.requireFestival;
     festivalService.withFestivalMutationLock = original.withFestivalMutationLock;
     delete require.cache[controllerPath];

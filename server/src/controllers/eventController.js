@@ -15,10 +15,15 @@ const {
   validateEventOccurrence,
 } = require('../utils/eventValidation');
 const { publicEventJSON } = require('./publicController');
+const { eventCapacitySummaries, eventCapacitySummary, countConfirmedForParticipant, DIVISION_RANK } = require('../services/entryService');
+const EventEntry = require('../models/EventEntry');
+const Invitation = require('../models/Invitation');
+const { processDueClosings } = require('../services/closingService');
 
-function ownEventJSON(event, clock) {
+function ownEventJSON(event, clock, capacitySummary = {}) {
   return {
     ...publicEventJSON(event, clock),
+    ...capacitySummary,
     description: event.description,
     capacity: event.capacity,
     published: event.published,
@@ -41,6 +46,7 @@ function parseWindow(body) {
 async function listMine(req, res, next) {
   try {
     const festival = await requireFestival();
+    await processDueClosings(festival.clock);
     const { search } = req.query;
     const query = { organizer: req.user._id };
     let events = await Event.find(query).populate('organizer', 'name').lean();
@@ -51,11 +57,95 @@ async function listMine(req, res, next) {
       );
     }
     events.sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
+    const summaries = await eventCapacitySummaries(events);
     res.json({
-      events: events.map((event) => ownEventJSON(event, festival.clock)),
+      events: events.map((event) => ownEventJSON(event, festival.clock, summaries.get(String(event._id)))),
       festivalDates: festivalDates(festival.firstDate),
       festivalClock: festival.clock.toISOString(),
       festivalClockDisplay: formatKarachiDisplay(festival.clock),
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function listEntries(req, res, next) {
+  try {
+    const festival = await requireFestival();
+    await processDueClosings(festival.clock);
+    const currentFestival = await requireFestival();
+    const event = await findOwnEvent(req);
+    const [entries, legacyRegistrations, pendingInvitations, capacity] = await Promise.all([
+      EventEntry.find({ event: event._id }).populate('team', 'name').lean(),
+      EventRegistration.find({ event: event._id })
+        .populate('participant', 'name email division')
+        .lean(),
+      Invitation.find({ event: event._id, status: 'pending' })
+        .populate('team', 'name')
+        .populate('sender', 'name email')
+        .populate('recipient', 'name email')
+        .sort({ createdAt: 1 })
+        .lean(),
+      eventCapacitySummary(event),
+    ]);
+
+    const waiting = entries
+      .filter((entry) => entry.status === 'waiting' && entry.active)
+      .sort((left, right) =>
+        DIVISION_RANK[left.division] - DIVISION_RANK[right.division] ||
+        left.queueSequence - right.queueSequence
+      );
+    const nonWaiting = entries
+      .filter((entry) => !(entry.status === 'waiting' && entry.active))
+      .sort((left, right) => new Date(right.submittedAt) - new Date(left.submittedAt));
+    const claims = [];
+    for (const entry of [...waiting, ...nonWaiting]) {
+      const blockingMembers = [];
+      if (entry.status === 'waiting' && entry.active) {
+        for (const member of entry.members) {
+          const confirmedCount = await countConfirmedForParticipant(member.participant);
+          if (confirmedCount >= 5) {
+            blockingMembers.push({ ...member, confirmedCount, allowance: 5 });
+          }
+        }
+      }
+      claims.push({
+        ...entry,
+        teamName: entry.team ? entry.team.name : null,
+        blockingMembers,
+      });
+    }
+
+    const legacyClaims = legacyRegistrations.map((registration) => ({
+      id: registration._id,
+      event: registration.event,
+      eventCode: event.code,
+      kind: 'legacy',
+      status: registration.supersededByEntry
+        ? 'superseded'
+        : registration.legacyStatus || 'confirmed',
+      active: !registration.supersededByEntry && registration.legacyStatus !== 'withdrawn',
+      legacy: true,
+      submittedAt: registration.createdAt,
+      confirmedAt: registration.createdAt,
+      withdrawnAt: registration.withdrawnAt || null,
+      withdrawalReason: registration.withdrawalReason || '',
+      captainName: registration.participant ? registration.participant.name : 'Legacy participant',
+      members: registration.participant ? [{
+        participant: registration.participant._id,
+        name: registration.participant.name,
+        email: registration.participant.email,
+        division: registration.participant.division,
+      }] : [],
+      blockingMembers: [],
+      supersededByEntry: registration.supersededByEntry || null,
+    }));
+
+    res.json({
+      event: ownEventJSON(event, currentFestival.clock, capacity),
+      capacity,
+      claims: [...claims, ...legacyClaims],
+      pendingInvitations,
     });
   } catch (err) {
     next(err);
@@ -354,6 +444,9 @@ async function remove(req, res, next) {
       if (await EventRegistration.exists({ event: event._id })) {
         throw new HttpError(409, 'This draft has participant registrations and cannot be deleted.');
       }
+      if (await EventEntry.exists({ event: event._id })) {
+        throw new HttpError(409, 'This draft has participant entries and cannot be deleted.');
+      }
 
       const code = event.code;
       await event.deleteOne();
@@ -369,4 +462,4 @@ async function remove(req, res, next) {
   }
 }
 
-module.exports = { listMine, create, update, publish, unpublish, remove };
+module.exports = { listMine, listEntries, create, update, publish, unpublish, remove };

@@ -12,6 +12,8 @@ function roleLinks(user) {
       return [
         { to: '/dashboard', label: 'Participant Dashboard' },
         { to: '/profile', label: 'My Profile' },
+        { to: '/teams', label: 'My Teams' },
+        { to: '/notifications', label: 'Notifications' },
       ];
     case 'organizer':
       return [

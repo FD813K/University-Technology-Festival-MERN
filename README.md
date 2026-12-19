@@ -10,13 +10,37 @@ UTFF is a MERN application for managing a university technology festival: public
 
 ## Application views
 
-The application provides the 11 role-protected/public views: Home, Events, Event Details, Sign In, Register, Participant Dashboard, My Profile, Organizer Dashboard, Manage Events, Admin Dashboard, and Users. The frontend guards restricted routes, and the API independently enforces authentication and roles.
+The application retains all 11 Task 1 views and their direct routes: Home, Events, Event Details, Sign In, Register, Participant Dashboard, My Profile, Organizer Dashboard, Manage Events, Admin Dashboard, and Users. Task 2 adds Teams, Notifications, and Organizer Event Entries views without replacing the Task 1 flows. The frontend guards restricted routes, and the API independently enforces authentication and roles.
 
 Public registration creates participants only. Administrators create organizer and judge accounts from Users. Existing `organizer_pending` records, if any, remain unprivileged for compatibility; the application no longer creates or approves these accounts.
 
 The festival spans the first date and the next two consecutive calendar days. In production, its stored clock advances only through an administrator action to a later Pakistan-time value at one-minute precision, and the first publication permanently locks festival dates. Recovery controls for resetting the clock, validating a first-date change, and resetting the festival are intentional development/testing exceptions for accidental clock advances, incorrect test dates, and clearing test data; they are not part of production behavior. Keep the environment, admin, confirmation, and transaction safeguards in place, and never use them on production data. The controls write an audit record; first-date recovery rejects changes that invalidate existing event schedules or registration closings. Each registration window must open before it closes, and registration must close strictly before 00:00 on the first festival date.
 
 Each event also has a separate occurrence schedule: an event date within the festival's three days, start and end times in Pakistan Standard Time (PKT) at one-minute precision, and an optional venue. These fields do not affect registration state or competition-window checks; the existing opening and closing values continue to define the registration window. The new database fields are optional for compatibility with existing event records, while newly created events and drafts being published must have a valid occurrence schedule.
+
+### Task 2 entries, teams, and waiting lists
+
+- A workshop entry represents one participant; a competition entry represents one team of 2–4 accepted members and consumes one event place.
+- Event occupancy counts confirmed entries (including unresolved legacy confirmed registrations), not team members. Vacancies are capacity minus occupancy; waiting entries are shown separately and do not occupy places or consume participant allowance.
+- The maximum of five confirmed festival entries is evaluated separately for every roster member. Eligible waiting claims are settled before a new applicant is allocated a place, in division priority B, A, C, then their event-specific atomic sequence.
+- Team invitations, active memberships, entry-member uniqueness, and event queue sequences are protected by database indexes/atomic updates. Task 2 mutations use a shared database-backed lock and MongoDB transactions, including all closing-time expiration, deactivation, unlock, notification, and processed-marker changes.
+- Task 2 requires MongoDB transactions. Use a replica set (including a single-member replica set) or a sharded cluster; a standalone MongoDB server is not supported. The embedded local demo uses a single-member replica set.
+
+### Legacy registration migration
+
+The migration command is report-only unless an explicit approved manifest is supplied:
+
+```bash
+npm run migrate:legacy --prefix server
+```
+
+Review the report for every affected legacy record before preparing the manifest. Each record requires an explicit treatment (`preserve_legacy`, `withdraw_legacy`, or `supersede_with_team_entry`) and an approval; unresolved records prevent apply. Apply only after confirming the target database, reviewing every consequence, and documenting the decision. For Option C (`supersede_with_team_entry`), the original `EventRegistration` document remains visible with a `supersededByEntry` link; it is excluded from occupancy and allowance when the linked replacement is counted, preventing double counting. The migration never deletes original registration documents or changes capacity/allowance to conceal conflicts. No migration is run automatically at startup.
+
+The apply command requires an approved JSON manifest that covers every unresolved registration. Each record includes `registrationId`, `approved: true`, and a treatment; `withdraw_legacy` also requires a reason, and `supersede_with_team_entry` requires the approved `teamId`. The top-level manifest requires `approved: true`, `approvedBy`, and a valid `approvedAt` timestamp. Keep the manifest private and run apply only after obtaining explicit approval:
+
+```bash
+npm run migrate:legacy --prefix server -- --apply --approved-manifest <path-to-approved-manifest.json>
+```
 
 ## Requirements
 
@@ -68,7 +92,7 @@ The seed creates one administrator, two organizers, one judge, two participants,
 | `participant1@techfest.edu` | Participant | Generated locally or set privately |
 | `participant2@techfest.edu` | Participant | Generated locally or set privately |
 
-The seed refuses to modify a non-empty database. `npm run seed -- --reset` is destructive and should only be used with a disposable database when you intentionally want to erase its application data.
+The seed refuses to modify a non-empty database. `npm run seed -- --reset` erases users, events, and festival configuration only for an intentionally disposable database; it archives legacy registrations and Task 2 entries and expires pending invitations rather than deleting registration history.
 
 ### Resetting a lost seeded administrator password
 

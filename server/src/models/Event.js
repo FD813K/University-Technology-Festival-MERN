@@ -89,6 +89,8 @@ const eventSchema = new mongoose.Schema(
       required: [true, 'Each event must have an owner.'],
     },
     published: { type: Boolean, default: false },
+    nextQueueSequence: { type: Number, default: 0, min: 0 },
+    closingProcessedAt: { type: Date },
   },
   { timestamps: true }
 );

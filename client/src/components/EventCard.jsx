@@ -23,6 +23,10 @@ export default function EventCard({ event }) {
         <dd className="text-right">{event.format}</dd>
         <dt>Entry fee</dt>
         <dd className="text-right">PKR {event.fee.toLocaleString('en-PK')}</dd>
+        <dt>Confirmed places</dt>
+        <dd className="text-right">{event.occupancy ?? 0} / {event.capacity}</dd>
+        <dt>Vacancies / waiting</dt>
+        <dd className="text-right">{event.vacancies ?? event.capacity} / {event.queueSize ?? 0}</dd>
         <dt>Registration closes</dt>
         <dd className="text-right">{event.closingDisplay}</dd>
       </dl>

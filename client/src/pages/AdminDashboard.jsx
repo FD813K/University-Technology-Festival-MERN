@@ -110,13 +110,13 @@ export default function AdminDashboard() {
 
   const resetEntireFestival = async () => {
     const confirmation = window.prompt(
-      'This deletes all festival event and registration records and clears the festival configuration. User accounts and recovery audit records are preserved. Type RESET ENTIRE FESTIVAL to continue.'
+      'This deletes event documents, archives registration and entry history, expires pending invitations, and clears festival configuration. User accounts and recovery audit records are preserved. Type RESET ENTIRE FESTIVAL to continue.'
     );
     if (confirmation !== 'RESET ENTIRE FESTIVAL') return;
     await runRecovery(
       '/admin/festival/recovery/entire',
       { confirmation },
-      'This operation permanently deletes all events and registrations and clears the festival clock, dates and first-publication lock. User accounts will remain. Continue?'
+      'This operation permanently deletes event documents, archives registration and entry history, and clears the festival clock, dates and first-publication lock. User accounts will remain. Continue?'
     );
   };
 

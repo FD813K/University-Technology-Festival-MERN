@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import api, { errorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import RegistrationList from '../components/RegistrationList';
@@ -15,12 +15,19 @@ export default function MyProfile() {
   const [registrations, setRegistrations] = useState(null);
   const [registrationsError, setRegistrationsError] = useState('');
 
-  useEffect(() => {
-    api
-      .get('/participant/dashboard')
-      .then((res) => setRegistrations(res.data.myRegistrations || []))
-      .catch((err) => setRegistrationsError(errorMessage(err)));
+  const loadRegistrations = useCallback(async () => {
+    try {
+      const response = await api.get('/participant/dashboard');
+      setRegistrations(response.data.myRegistrations || []);
+      setRegistrationsError('');
+    } catch (requestError) {
+      setRegistrationsError(errorMessage(requestError));
+    }
   }, []);
+
+  useEffect(() => {
+    loadRegistrations();
+  }, [loadRegistrations]);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -113,6 +120,7 @@ export default function MyProfile() {
           registrations={registrations || []}
           loading={registrations === null && !registrationsError}
           error={registrationsError}
+          onWithdraw={loadRegistrations}
         />
       </div>
     </div>

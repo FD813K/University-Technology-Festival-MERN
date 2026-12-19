@@ -93,7 +93,13 @@ export default function OrganizerDashboard() {
                   <span className="text-xs text-zinc-500">{event.state}</span>
                 </div>
                 <h3 className="mt-2 font-display text-lg font-semibold">{event.title}</h3>
+                <p className="mt-2 text-sm text-zinc-400">
+                  Occupancy {event.occupancy ?? 0}/{event.capacity} · {event.vacancies ?? event.capacity} vacancies · {event.queueSize ?? 0} waiting
+                </p>
                 <EventSchedule event={event} className="mt-3 border-t border-white/10 pt-3" />
+                <Link to={`/organizer/events/${event.id}/entries`} className="btn btn-secondary mt-3">
+                  View entries and claims
+                </Link>
               </article>
             ))}
           </div>

@@ -3,6 +3,24 @@ const { connectMongo, resetMongoConnection } = require('./mongoConnection');
 
 let memoryServer = null;
 
+async function ensureTask2DatabaseSupport() {
+  const hello = await mongoose.connection.db.admin().command({ hello: 1 });
+  if (!hello.setName && hello.msg !== 'isdbgrid') {
+    throw new Error('A MongoDB replica set or sharded cluster is required for transactional festival operations.');
+  }
+  const models = [
+    require('../models/EventEntry'),
+    require('../models/CompetitionTeam'),
+    require('../models/TeamMembership'),
+    require('../models/EntryMember'),
+    require('../models/Invitation'),
+    require('../models/Notification'),
+    require('../models/FestivalMutationLock'),
+    require('../models/LegacyRegistrationMigrationAudit'),
+  ];
+  await Promise.all(models.map((model) => model.init()));
+}
+
 /**
  * Connects to MongoDB. If MONGO_URI is not configured, falls back to an
  * embedded single-member replica set so the app runs with zero setup and
@@ -18,6 +36,7 @@ async function connectDB() {
 
   if (uri) {
     await connectMongo(uri);
+    await ensureTask2DatabaseSupport();
     console.log('MongoDB connected (MONGO_URI)');
     return;
   }
@@ -26,6 +45,7 @@ async function connectDB() {
   memoryServer = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   const memUri = memoryServer.getUri('techfest');
   await connectMongo(memUri);
+  await ensureTask2DatabaseSupport();
   console.log('MongoDB connected (embedded in-memory replica set)');
   console.log('WARNING: data lives in memory only. Set MONGO_URI for persistent storage.');
 }

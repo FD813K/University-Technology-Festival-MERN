@@ -4,7 +4,9 @@ const {
   getFestival,
   requireFestival,
   withFestivalMutationLock,
+  withFestivalTransaction,
 } = require('../services/festivalService');
+const { processDueClosingsInSession } = require('../services/closingService');
 const { festivalDateChangeViolation } = require('../utils/festivalRules');
 const { eventState } = require('../utils/states');
 const { isFestivalRecoveryEnabled } = require('../services/festivalRecoveryService');
@@ -135,8 +137,8 @@ async function updateConfig(req, res, next) {
 /** Moves the stored clock strictly forward; never reads the machine clock for event state. */
 async function advanceClock(req, res, next) {
   try {
-    const festival = await withFestivalMutationLock(async () => {
-      const current = await requireFestival();
+    const festival = await withFestivalTransaction(async (session) => {
+      const current = await requireFestival(session);
       const nextClock = karachiToInstant((req.body || {}).time);
       if (!nextClock || !hasMinutePrecision(nextClock)) {
         throw new HttpError(400, 'Advance Clock requires a valid Pakistan-time value with one-minute precision (YYYY-MM-DDTHH:mm).');
@@ -144,8 +146,9 @@ async function advanceClock(req, res, next) {
       if (nextClock.getTime() <= current.clock.getTime()) {
         throw new HttpError(400, 'The festival clock can only move forward: choose a date and time later than the current stored time.');
       }
+      await processDueClosingsInSession(nextClock, session);
       current.clock = nextClock;
-      await current.save();
+      await current.save({ session });
       return current;
     });
 

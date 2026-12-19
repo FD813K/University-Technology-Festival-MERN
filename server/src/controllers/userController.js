@@ -2,10 +2,16 @@ const bcrypt = require('bcrypt');
 const User = require('../models/User');
 const Event = require('../models/Event');
 const EventRegistration = require('../models/EventRegistration');
+const EventEntry = require('../models/EventEntry');
+const EntryMember = require('../models/EntryMember');
+const Notification = require('../models/Notification');
 const { requireFestival, festivalDates } = require('../services/festivalService');
 const { eventState } = require('../utils/states');
 const { formatKarachiDisplay } = require('../utils/time');
 const { HttpError } = require('../middleware/auth');
+const { eventCapacitySummaries, countConfirmedForParticipant } = require('../services/entryService');
+const { listParticipantTeams } = require('../services/teamService');
+const { processDueClosings } = require('../services/closingService');
 
 /**
  * Admin: creates ORGANIZER or JUDGE accounts only (public registration
@@ -85,14 +91,37 @@ async function participantDashboard(req, res, next) {
   try {
     const festival = await requireFestival();
     const clock = festival.clock;
-    const registrations = await EventRegistration.find({ participant: req.user._id })
-      .populate('event')
-      .sort({ createdAt: -1 })
-      .lean();
-    const registeredEventCodes = new Set(
-      registrations.filter((registration) => registration.event).map((registration) => registration.event.code)
+    await processDueClosings(clock);
+    const [entries, registrations, memberships, published, notifications, unreadCount, confirmedCount] = await Promise.all([
+      EventEntry.find({ 'members.participant': req.user._id })
+        .populate('event')
+        .populate('team', 'name captain')
+        .sort({ submittedAt: -1 })
+        .lean(),
+      EventRegistration.find({ participant: req.user._id })
+        .populate('event')
+        .sort({ createdAt: -1 })
+        .lean(),
+      EntryMember.find({ participant: req.user._id, active: true })
+        .populate('entry', 'status')
+        .lean(),
+      Event.find({ published: true }).populate('organizer', 'name').lean(),
+      Notification.find({ recipient: req.user._id }).sort({ occurredAt: -1 }).limit(50).lean(),
+      Notification.countDocuments({ recipient: req.user._id, readAt: null }),
+      countConfirmedForParticipant(req.user._id),
+    ]);
+    const entryByEvent = new Map(
+      memberships.map((membership) => [
+        String(membership.event),
+        membership.entry && membership.entry.status,
+      ])
     );
-    const published = await Event.find({ published: true }).populate('organizer', 'name').lean();
+    const legacyEventIds = new Set(
+      registrations
+        .filter((registration) => !registration.supersededByEntry && registration.legacyStatus !== 'withdrawn' && registration.event)
+        .map((registration) => String(registration.event._id))
+    );
+    const capacitySummaries = await eventCapacitySummaries(published);
     const openEvents = published
       .filter((e) => eventState(e, clock) === 'Open')
       .sort((a, b) => {
@@ -104,7 +133,9 @@ async function participantDashboard(req, res, next) {
         title: e.title,
         format: e.format,
         fee: e.fee,
-        isRegistered: registeredEventCodes.has(e.code),
+        ...capacitySummaries.get(String(e._id)),
+        isRegistered: Boolean(entryByEvent.get(String(e._id)) || legacyEventIds.has(String(e._id))),
+        entryStatus: entryByEvent.get(String(e._id)) || (legacyEventIds.has(String(e._id)) ? 'confirmed' : null),
         closing: e.closing.toISOString(),
         closingDisplay: formatKarachiDisplay(e.closing),
         eventDate: e.eventDate || null,
@@ -112,21 +143,62 @@ async function participantDashboard(req, res, next) {
         eventEndTime: e.eventEndTime || null,
         venue: e.venue || '',
       }));
-    const myRegistrations = registrations
-      .filter((registration) => registration.event)
+    const myRegistrations = [
+      ...entries.map((entry) => ({
+        id: entry._id,
+        code: entry.event ? entry.event.code : entry.eventCode,
+        title: entry.event ? entry.event.title : entry.eventTitleSnapshot || entry.eventCode,
+        format: entry.event ? entry.event.format : entry.eventFormatSnapshot,
+        fee: entry.event ? entry.event.fee : entry.eventFeeSnapshot || 0,
+        state: entry.event ? eventState(entry.event, clock) : 'Closed',
+        status: entry.status,
+        archived: Boolean(entry.archivedAt),
+        legacy: false,
+        teamName: entry.team ? entry.team.name : null,
+        captain: entry.captainName,
+        members: entry.members,
+        submittedAt: entry.submittedAt,
+        confirmedAt: entry.confirmedAt || null,
+        closingDisplay: entry.event ? formatKarachiDisplay(entry.event.closing) : '',
+        eventDate: entry.event ? entry.event.eventDate || null : null,
+        eventStartTime: entry.event ? entry.event.eventStartTime || null : null,
+        eventEndTime: entry.event ? entry.event.eventEndTime || null : null,
+        venue: entry.event ? entry.event.venue || '' : '',
+        registeredAt: formatKarachiDisplay(entry.submittedAt),
+      })),
+      ...registrations
       .map((registration) => ({
-        code: registration.event.code,
-        title: registration.event.title,
-        format: registration.event.format,
-        fee: registration.event.fee,
-        state: eventState(registration.event, clock),
-        closingDisplay: formatKarachiDisplay(registration.event.closing),
-        eventDate: registration.event.eventDate || null,
-        eventStartTime: registration.event.eventStartTime || null,
-        eventEndTime: registration.event.eventEndTime || null,
-        venue: registration.event.venue || '',
+        id: registration._id,
+        code: registration.event ? registration.event.code : registration.eventCodeSnapshot || 'Unknown event',
+        title: registration.event ? registration.event.title : registration.eventTitleSnapshot || 'Historical registration',
+        format: registration.event ? registration.event.format : registration.eventFormatSnapshot || 'Unknown',
+        fee: registration.event ? registration.event.fee : registration.eventFeeSnapshot || 0,
+        state: registration.event ? eventState(registration.event, clock) : 'Closed',
+        status: registration.supersededByEntry
+          ? 'superseded'
+          : registration.legacyStatus || 'confirmed',
+        archived: Boolean(registration.archivedAt),
+        legacy: true,
+        teamName: null,
+        captain: req.user.name,
+        members: [{
+          participant: req.user._id,
+          name: req.user.name,
+          email: req.user.email,
+          division: req.user.division,
+        }],
+        submittedAt: registration.createdAt,
+        confirmedAt: registration.createdAt,
+        supersededByEntry: registration.supersededByEntry || null,
+        closingDisplay: registration.event ? formatKarachiDisplay(registration.event.closing) : '',
+        eventDate: registration.event ? registration.event.eventDate || null : null,
+        eventStartTime: registration.event ? registration.event.eventStartTime || null : null,
+        eventEndTime: registration.event ? registration.event.eventEndTime || null : null,
+        venue: registration.event ? registration.event.venue || '' : '',
         registeredAt: formatKarachiDisplay(registration.createdAt),
-      }));
+      })),
+    ].sort((a, b) => new Date(b.submittedAt) - new Date(a.submittedAt));
+    const teams = await listParticipantTeams(req.user._id);
 
     res.json({
       identity: req.user.toSafeJSON(),
@@ -146,6 +218,15 @@ async function participantDashboard(req, res, next) {
       },
       openEvents,
       myRegistrations,
+      allowance: {
+        limit: 5,
+        confirmed: confirmedCount,
+        remaining: Math.max(0, 5 - confirmedCount),
+      },
+      teams: teams.teams,
+      invitations: teams.invitations,
+      notifications,
+      unreadCount,
     });
   } catch (err) {
     next(err);

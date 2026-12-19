@@ -1,9 +1,15 @@
 const Event = require('../models/Event');
 const EventRegistration = require('../models/EventRegistration');
+const EntryMember = require('../models/EntryMember');
 const { eventState, sortCatalog } = require('../utils/states');
 const { requireFestival, festivalDates } = require('../services/festivalService');
 const { formatKarachiDateTime, formatKarachiDisplay } = require('../utils/time');
 const { HttpError } = require('../middleware/auth');
+const {
+  eventCapacitySummaries,
+  countConfirmedForParticipant,
+} = require('../services/entryService');
+const { processDueClosings } = require('../services/closingService');
 
 function publicEventJSON(event, clock) {
   return {
@@ -59,6 +65,9 @@ async function homeSummary(req, res, next) {
         venue: e.venue || '',
         state: eventState(e, clock),
       }));
+    const deadlineSummaries = await eventCapacitySummaries(
+      published.filter((event) => closingSoon.some((deadline) => deadline.code === event.code))
+    );
 
     res.json({
       title: festival.title,
@@ -70,7 +79,10 @@ async function homeSummary(req, res, next) {
       profileId: req.user ? req.user._id.toString() : null,
       profileName: req.user ? req.user.name : null,
       totalPublished: published.length,
-      deadlines: closingSoon,
+      deadlines: closingSoon.map((deadline) => {
+        const event = published.find((item) => item.code === deadline.code);
+        return { ...deadline, ...(event && deadlineSummaries.get(String(event._id))) };
+      }),
     });
   } catch (err) {
     next(err);
@@ -85,6 +97,7 @@ async function homeSummary(req, res, next) {
 async function catalog(req, res, next) {
   try {
     const festival = await requireFestival();
+    await processDueClosings(festival.clock);
     const clock = festival.clock;
     const { search, format, state, sort, order } = req.query;
     if (sort && !['fee', 'closing'].includes(sort)) {
@@ -123,9 +136,13 @@ async function catalog(req, res, next) {
     const pages = Math.max(1, Math.ceil(total / limit));
     if (page > pages) page = pages;
     const slice = sorted.slice((page - 1) * limit, page * limit);
+    const summaries = await eventCapacitySummaries(slice);
 
     res.json({
-      events: slice.map((e) => publicEventJSON(e, clock)),
+      events: slice.map((e) => ({
+        ...publicEventJSON(e, clock),
+        ...summaries.get(String(e._id)),
+      })),
       total,
       page,
       pages,
@@ -140,6 +157,7 @@ async function catalog(req, res, next) {
 async function eventDetails(req, res, next) {
   try {
     const festival = await requireFestival();
+    await processDueClosings(festival.clock);
     const clock = festival.clock;
     const code = String(req.params.code || '').toUpperCase();
     const event = await Event.findOne({ code }).populate('organizer', 'name');
@@ -155,18 +173,43 @@ async function eventDetails(req, res, next) {
       }
     }
 
-    const [registeredCount, userRegistration] = await Promise.all([
-      EventRegistration.countDocuments({ event: event._id }),
+    const [summary, userEntryMember, legacyRegistration] = await Promise.all([
+      eventCapacitySummaries([event]).then((items) => items.get(String(event._id))),
       req.user && req.user.role === 'participant'
-        ? EventRegistration.exists({ event: event._id, participant: req.user._id })
+        ? EntryMember.findOne({ event: event._id, participant: req.user._id, active: true })
+            .populate('entry')
+            .populate({ path: 'entry', populate: { path: 'team', select: 'name captain' } })
+            .lean()
+        : null,
+      req.user && req.user.role === 'participant'
+        ? EventRegistration.exists({
+            event: event._id,
+            participant: req.user._id,
+            supersededByEntry: null,
+            legacyStatus: { $ne: 'withdrawn' },
+            archivedAt: null,
+          })
         : null,
     ]);
+    const remainingAllowance = req.user && req.user.role === 'participant'
+      ? Math.max(0, 5 - await countConfirmedForParticipant(req.user._id))
+      : null;
 
     res.json({
       event: {
         ...publicEventJSON(event, clock),
-        registeredCount,
-        isRegistered: Boolean(userRegistration),
+        ...summary,
+        registeredCount: summary.occupancy,
+        isRegistered: Boolean(userEntryMember || legacyRegistration),
+        entryStatus: userEntryMember ? userEntryMember.entry.status : legacyRegistration ? 'confirmed' : null,
+        remainingAllowance,
+        team: userEntryMember && userEntryMember.entry.team
+          ? {
+            id: userEntryMember.entry.team._id,
+            name: userEntryMember.entry.team.name,
+            captain: userEntryMember.entry.team.captain,
+          }
+          : null,
       },
     });
   } catch (err) {

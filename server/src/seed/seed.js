@@ -17,6 +17,12 @@ const connectDB = require('../config/db');
 const User = require('../models/User');
 const Event = require('../models/Event');
 const Festival = require('../models/Festival');
+const EventRegistration = require('../models/EventRegistration');
+const EventEntry = require('../models/EventEntry');
+const EntryMember = require('../models/EntryMember');
+const CompetitionTeam = require('../models/CompetitionTeam');
+const TeamMembership = require('../models/TeamMembership');
+const Invitation = require('../models/Invitation');
 const { todayKarachi, addDaysToDateStr, karachiToInstant } = require('../utils/time');
 
 const SEED_TODAY = todayKarachi();
@@ -92,6 +98,46 @@ async function seed() {
     throw new Error('The database is not empty. Seeding will not delete existing data. Use --reset only when you intentionally want to erase all users, events and festival configuration.');
   }
   if (hasExistingData && resetRequested) {
+    const archivedAt = new Date();
+    const events = await Event.find({}, 'code title format fee');
+    for (const event of events) {
+      await EventRegistration.updateMany(
+        { event: event._id, archivedAt: null },
+        {
+          $set: {
+            archivedAt,
+            eventCodeSnapshot: event.code,
+            eventTitleSnapshot: event.title,
+            eventFormatSnapshot: event.format,
+            eventFeeSnapshot: event.fee,
+          },
+        }
+      );
+      await EventEntry.updateMany(
+        { event: event._id },
+        { $set: { active: false, archivedAt } }
+      );
+      await EntryMember.updateMany(
+        { event: event._id, active: true },
+        { $set: { active: false, deactivatedAt: archivedAt } }
+      );
+      await CompetitionTeam.updateMany(
+        { event: event._id },
+        { $set: { lockedByEntry: null } }
+      );
+      await TeamMembership.updateMany(
+        { event: event._id, active: true },
+        { $set: { active: false, leftAt: archivedAt } }
+      );
+      await Invitation.updateMany(
+        { event: event._id, status: 'pending' },
+        { $set: { status: 'expired', decidedAt: archivedAt } }
+      );
+    }
+    await EventRegistration.updateMany(
+      { archivedAt: null },
+      { $set: { archivedAt } }
+    );
     await Promise.all([User.deleteMany({}), Event.deleteMany({}), Festival.deleteMany({})]);
   }
 
