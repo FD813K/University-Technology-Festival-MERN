@@ -26,7 +26,7 @@ function roleLinks(user) {
       return [
         { to: '/admin', label: 'Admin Dashboard' },
         { to: '/admin/users', label: 'Users' },
-        { to: '/admin/task3', label: 'Task 3 Control' },
+        { to: '/admin/task3', label: 'Festival Operations' },
       ];
     case 'judge':
       return [{ to: '/judge', label: 'Judge Dashboard' }];

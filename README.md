@@ -10,7 +10,7 @@ UTFF is a MERN application for managing a university technology festival: public
 
 ## Application views
 
-The application retains the Task 1 views and direct routes. Task 2 adds Teams, Notifications, and Organizer Event Entries. Task 3 adds Statements, Organizer Program, Judge Dashboard, Public Results, and Administrator Task 3 Control views. The frontend guards restricted routes, and the API independently enforces authentication, roles, ownership and event access.
+The application retains the Task 1 views and direct routes. Task 2 adds Teams, Notifications, and Organizer Event Entries. Task 3 adds Statements, Organizer Program, Judge Dashboard, Public Results, and the administrator's Festival Operations view for venues, payments, appeals, refunds and financial reports. The frontend guards restricted routes, and the API independently enforces authentication, roles, ownership and event access.
 
 Public registration creates participants only. Administrators create organizer and judge accounts from Users. Existing `organizer_pending` records, if any, remain unprivileged for compatibility; the application no longer creates or approves these accounts.
 
