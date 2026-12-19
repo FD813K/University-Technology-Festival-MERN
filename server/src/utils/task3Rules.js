@@ -1,3 +1,5 @@
+const { formatKarachiDate } = require('./time');
+
 function roundHalfUp(value) {
   return Math.floor(Number(value) + 0.5);
 }
@@ -13,12 +15,21 @@ function chargeForFee(fee, confirmationAt, opening, closing) {
 
 function validSessionTime(value) {
   if (!(value instanceof Date) || Number.isNaN(value.getTime())) return false;
-  const minutes = value.getUTCMinutes();
-  const hours = (value.getUTCHours() + 5) % 24;
-  return value.getUTCSeconds() === 0 && value.getUTCMilliseconds() === 0 &&
+  const shifted = new Date(value.getTime() + 5 * 60 * 60 * 1000);
+  const minutes = shifted.getUTCMinutes();
+  const hours = shifted.getUTCHours();
+  return shifted.getUTCSeconds() === 0 && shifted.getUTCMilliseconds() === 0 &&
     (minutes === 0 || minutes === 30) &&
     hours >= 9 && hours <= 18 &&
     (hours < 18 || minutes === 0);
+}
+
+function sessionOnFestivalDay(start, end, day) {
+  if (!(start instanceof Date) || !(end instanceof Date) ||
+    Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    return false;
+  }
+  return formatKarachiDate(start) === day && formatKarachiDate(end) === day;
 }
 
 function rangesOverlap(startA, endA, startB, endB) {
@@ -37,6 +48,7 @@ module.exports = {
   roundHalfUp,
   chargeForFee,
   validSessionTime,
+  sessionOnFestivalDay,
   rangesOverlap,
   qualifyHeadcount,
   displayScore,

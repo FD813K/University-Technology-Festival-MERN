@@ -40,7 +40,7 @@ The React application uses the Express API at `/api` in a same-origin deployment
 |---|---|---|
 | `GET /api/organizer/events` | Owned events | Read organizer-owned events and current allocation state. |
 | `GET /api/organizer/events/:id/entries` | Event entries | Read capacity, claims, rosters and blocking members. |
-| `POST /api/organizer/events/:id/schedule` | Allocate/move | Allocate or move a published event with optimistic version checking. |
+| `POST /api/organizer/events/:id/schedule` | Allocate/move | Allocate or move a published event with optimistic version checking. Send `Idempotency-Key` for a retry-safe allocation/move. |
 | `GET /api/organizer/venues` | Venues | Read active venue codes and seat counts. |
 | `GET /api/organizer/judges` | Judges | Read judge accounts for assignment. |
 | `POST /api/organizer/events/:id/judges` | Assign judges | Assign exactly three distinct judges to a scheduled competition. |
@@ -85,6 +85,7 @@ The React application uses the Express API at `/api` in a same-origin deployment
 - Mutations use the shared festival mutation lock and MongoDB transactions.
 - Schedule moves require the current `scheduleVersion`.
 - Payment submission accepts `Idempotency-Key`; identical retries return the recorded outcome.
+- Schedule allocation/move accepts `Idempotency-Key`; identical retries do not create another allocation or notification.
 - A unique normalized payment reference prevents reuse after rejection.
 - Refund transaction IDs are unique across the festival.
 - Rejected operations do not persist partial changes.

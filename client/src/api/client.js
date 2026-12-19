@@ -29,11 +29,15 @@ api.interceptors.response.use(
 
 /** Extracts the server's rejection reason, whatever shape the error has. */
 export function errorMessage(error) {
-  return (
-    error?.response?.data?.message ||
-    error?.message ||
-    'Something went wrong. Please try again.'
-  );
+  const data = error?.response?.data;
+  const message = data?.message || error?.message || 'Something went wrong. Please try again.';
+  if (Array.isArray(data?.conflicts) && data.conflicts.length) {
+    const details = data.conflicts.map((conflict) =>
+      `${conflict.type}: ${conflict.eventCode || conflict.eventId} (${conflict.allocationId})`
+    ).join('; ');
+    return `${message} Affected records: ${details}`;
+  }
+  return message;
 }
 
 export default api;

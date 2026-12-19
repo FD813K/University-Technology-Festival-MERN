@@ -40,11 +40,11 @@ export default function OrganizerProgram() {
     }
   };
 
-  const act = async (eventId, path, body = {}) => {
+  const act = async (eventId, path, body = {}, headers) => {
     setBusy(eventId);
     setNotice('');
     try {
-      await api.post(`/organizer/events/${eventId}/${path}`, body);
+      await api.post(`/organizer/events/${eventId}/${path}`, body, headers ? { headers } : undefined);
       await load();
       await loadEntries(eventId);
     } catch (error) {
@@ -56,13 +56,14 @@ export default function OrganizerProgram() {
 
   const allocate = async (event) => {
     const value = schedule[event.id] || {};
+    const key = `schedule:${event.id}:${value.venueId}:${value.day}:${value.start}:${value.end}:${event.scheduleVersion}`;
     await act(event.id, 'schedule', {
       venueId: value.venueId,
       day: value.day,
       start: value.start ? new Date(value.start).toISOString() : undefined,
       end: value.end ? new Date(value.end).toISOString() : undefined,
       expectedVersion: event.scheduleVersion,
-    });
+    }, { 'Idempotency-Key': key });
   };
 
   if (!events) return <div className="loading-state">Loading program…</div>;

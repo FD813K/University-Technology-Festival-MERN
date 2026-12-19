@@ -49,6 +49,7 @@ const allocateEvent = asyncHandler(async (req, res) => {
     start: req.body.start,
     end: req.body.end,
     expectedVersion: Number(req.body.expectedVersion),
+    idempotencyKey: req.get('Idempotency-Key'),
   });
   res.json(result);
 });

@@ -7,7 +7,9 @@ function notFound(req, res, next) {
 // eslint-disable-next-line no-unused-vars
 function errorHandler(err, req, res, next) {
   if (err.status) {
-    return res.status(err.status).json({ message: err.message });
+    const body = { message: err.message };
+    if (err.conflicts) body.conflicts = err.conflicts;
+    return res.status(err.status).json(body);
   }
   if (err.type === 'entity.parse.failed') {
     return res.status(400).json({ message: 'Request body contains invalid JSON.' });

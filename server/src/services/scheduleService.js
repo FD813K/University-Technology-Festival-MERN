@@ -8,7 +8,8 @@ const Notification = require('../models/Notification');
 const { HttpError } = require('../middleware/auth');
 const { requireFestival, festivalDates, withFestivalTransaction } = require('./festivalService');
 const { recordAudit } = require('./auditService');
-const { validSessionTime } = require('../utils/task3Rules');
+const { validSessionTime, sessionOnFestivalDay } = require('../utils/task3Rules');
+const { executeIdempotent } = require('./idempotencyService');
 
 function normalizedCode(value) {
   return String(value || '').trim().toUpperCase();
@@ -116,6 +117,9 @@ function sessionProblems(event, venue, day, start, end, festival) {
   }
   if (!validSessionTime(start) || !validSessionTime(end)) {
     problems.push('Session times must be on the hour or half hour from 09:00 through 18:00.');
+  }
+  if (!sessionOnFestivalDay(start, end, day)) {
+    problems.push('Session start and end must both fall on the selected festival day.');
   }
   if (start && end && start.getTime() >= end.getTime()) {
     problems.push('Session end must be later than start.');
@@ -252,18 +256,24 @@ async function allocateEvent({
   start,
   end,
   expectedVersion,
+  idempotencyKey,
 }) {
   if (!mongoose.isValidObjectId(eventId) || !mongoose.isValidObjectId(venueId)) {
     throw new HttpError(400, 'Event or venue identifier is invalid.');
   }
   const startDate = new Date(start);
   const endDate = new Date(end);
-  return withFestivalTransaction(async (session) => {
+  return withFestivalTransaction(async (session) => executeIdempotent({
+    key: idempotencyKey,
+    operation: 'schedule_allocate',
+    session,
+    run: async () => {
     const festival = await requireFestival(session);
     const event = await Event.findOne({ _id: eventId, organizer: user._id }).session(session);
     if (!event) throw new HttpError(404, 'Event not found or you do not own it.');
     if (!event.published) throw new HttpError(409, 'Only published events can be allocated.');
     if (event.canceledAt) throw new HttpError(409, 'Canceled events cannot be scheduled.');
+    if (event.attendanceOpenedAt) throw new HttpError(409, 'A session cannot be moved after attendance opens.');
     if (event.scheduleStatus === 'scheduled' && expectedVersion !== event.scheduleVersion) {
       throw new HttpError(409, 'This allocation is obsolete. Retrieve the current allocation and retry.');
     }
@@ -344,7 +354,8 @@ async function allocateEvent({
       session,
     });
     return { event, allocation, conflicts: [] };
-  });
+    },
+  }));
 }
 
 module.exports = {

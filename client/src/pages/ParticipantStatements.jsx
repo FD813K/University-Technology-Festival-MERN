@@ -26,10 +26,11 @@ export default function ParticipantStatements() {
     setBusy(entryId);
     setNotice('');
     try {
+      const normalizedReference = String(reference[entryId] || '').trim().toLowerCase();
       await api.post(
         `/participant/entries/${entryId}/payments`,
         { reference: reference[entryId] },
-        { headers: { 'Idempotency-Key': `payment-${entryId}-${crypto.randomUUID()}` } }
+        { headers: { 'Idempotency-Key': `payment-${entryId}-${normalizedReference}` } }
       );
       setReference((current) => ({ ...current, [entryId]: '' }));
       await load();

@@ -3,12 +3,16 @@ const assert = require('node:assert/strict');
 const PaymentSubmission = require('../src/models/PaymentSubmission');
 const Appeal = require('../src/models/Appeal');
 const Venue = require('../src/models/Venue');
+const IdempotencyRecord = require('../src/models/IdempotencyRecord');
 const { eventState } = require('../src/utils/states');
 const { publicEventJSON } = require('../src/controllers/publicController');
+const { errorHandler } = require('../src/middleware/errorHandler');
+const { executeIdempotent } = require('../src/services/idempotencyService');
 const {
   roundHalfUp,
   chargeForFee,
   validSessionTime,
+  sessionOnFestivalDay,
   qualifyHeadcount,
   displayScore,
 } = require('../src/utils/task3Rules');
@@ -34,6 +38,26 @@ test('Task 3 session times use half-hour boundaries and positive scheduled durat
   assert.equal(validSessionTime(new Date('2026-12-18T13:00:00Z')), true);
   assert.equal(validSessionTime(new Date('2026-12-18T04:15:00Z')), false);
   assert.equal(validSessionTime(new Date('2026-12-18T13:30:00Z')), false);
+  assert.equal(validSessionTime(new Date('2026-12-18T19:00:00Z')), false);
+});
+
+test('Task 3 sessions must start and end on the selected festival day', () => {
+  assert.equal(
+    sessionOnFestivalDay(
+      new Date('2026-12-27T04:00:00Z'),
+      new Date('2026-12-27T05:00:00Z'),
+      '2026-12-27'
+    ),
+    true
+  );
+  assert.equal(
+    sessionOnFestivalDay(
+      new Date('2026-12-26T04:00:00Z'),
+      new Date('2026-12-27T05:00:00Z'),
+      '2026-12-27'
+    ),
+    false
+  );
 });
 
 test('Task 3 qualification rounds required headcount up and display scores half-up', () => {
@@ -108,4 +132,72 @@ test('Task 3 unscheduled events never expose legacy venue fields as allocations'
   assert.equal(publicEvent.scheduledDay, null);
   assert.equal(publicEvent.scheduledStart, null);
   assert.equal(publicEvent.scheduledEnd, null);
+});
+
+test('Task 3 conflict responses expose affected records without roster details', () => {
+  const response = {
+    statusCode: 200,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(body) {
+      this.body = body;
+      return this;
+    },
+  };
+  errorHandler({
+    status: 409,
+    message: 'The requested session conflicts.',
+    conflicts: [{
+      type: 'venue',
+      allocationId: 'allocation-id',
+      eventId: 'event-id',
+      eventCode: 'LIVE1',
+    }],
+  }, {}, response, () => {});
+  assert.equal(response.statusCode, 409);
+  assert.deepEqual(response.body.conflicts, [{
+    type: 'venue',
+    allocationId: 'allocation-id',
+    eventId: 'event-id',
+    eventCode: 'LIVE1',
+  }]);
+  assert.equal(JSON.stringify(response.body).includes('members'), false);
+});
+
+test('Task 3 idempotency returns one recorded outcome and rejects reused operation keys', async () => {
+  const originalFindOne = IdempotencyRecord.findOne;
+  const originalCreate = IdempotencyRecord.create;
+  const existing = {
+    operation: 'schedule_allocate',
+    response: { allocationId: 'allocation-id' },
+  };
+  try {
+    IdempotencyRecord.findOne = () => ({
+      session: async () => existing,
+    });
+    IdempotencyRecord.create = async () => {
+      throw new Error('Existing idempotency outcome must not be rewritten.');
+    };
+    const result = await executeIdempotent({
+      key: 'schedule-key',
+      operation: 'schedule_allocate',
+      run: async () => {
+        throw new Error('Run must not execute for an existing outcome.');
+      },
+    });
+    assert.deepEqual(result, existing.response);
+    await assert.rejects(
+      executeIdempotent({
+        key: 'schedule-key',
+        operation: 'payment_submit',
+        run: async () => ({}),
+      }),
+      (error) => error.status === 409
+    );
+  } finally {
+    IdempotencyRecord.findOne = originalFindOne;
+    IdempotencyRecord.create = originalCreate;
+  }
 });
