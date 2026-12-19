@@ -104,6 +104,27 @@ Task 3 turns confirmed entries into a complete festival program and assessment w
 
 See [API_OPERATIONS.md](./API_OPERATIONS.md) for the API operations used by the React application.
 
+#### Task 3 teacher test walkthrough
+
+**Assessment links:** [Festival website](https://university-technology-festival-mern.vercel.app/) · [API base](https://techfest-api.vercel.app/api) · [GitHub repository](https://github.com/FD813K/University-Technology-Festival-MERN).
+
+Use the public site for read-only review. For the full workflow below, use a dedicated assessment instance backed by a disposable MongoDB replica set: payments, appeals, cancellation and clock advances write persistent data, and clock advances process event closings. Do not run these steps against production. The seed accounts and private-password instructions are in [TEST_ACCOUNTS.md](./TEST_ACCOUNTS.md); never put passwords in the README or a public message.
+
+To prepare a fresh assessment database, set `MONGO_URI` in `server/.env` to that disposable replica set, optionally set unique `SEED_*_PASSWORD` values, then run `npm run seed` and `npm run dev` from the repository root. The seed refuses to run on a non-empty database unless the destructive `--reset` option is used; do not use that option on production or on a database containing records you need.
+
+The seed provides a ready-to-test competition, `CP606` (Capture the Flag Cybersecurity), owned by `organizer2@techfest.edu`. It is published, scheduled, open at the initial seeded clock, and has no test entries. The seed clock starts at 09:00 PKT on the seed date; the event's registration closes two days later at 18:00 PKT. The two seeded participant accounts can form a team, and the three seeded judge accounts are available for assignment.
+
+1. **Check the program and scheduling rules.** Sign in as `organizer2@techfest.edu`, open **Program**, and confirm CP606 has a venue and session. Try moving it into ROB404's existing venue/time slot; expect a conflict and verify CP606's original allocation remains unchanged. Assign `judge@techfest.edu`, `judge2@techfest.edu`, and `judge3@techfest.edu` to CP606.
+2. **Form and enter a team.** Sign in as `participant1@techfest.edu`, open CP606, form a team, and invite `participant2@techfest.edu`. Sign in as participant2 to accept, then return as participant1 and submit the team. Expect one confirmed entry, a two-person roster, and the captain/recipient notices.
+3. **Test payment review.** From the participant's **Statements** page, submit a simulated payment with a unique reference. As the administrator, open **Festival Operations** and verify it. Confirm the invoice shows the verified amount and settled balance in Statements and the CP606 report. With the seeded clock unchanged, the early-confirmation discount should make the PKR 1,000 fee PKR 900.
+4. **Close registration and record attendance.** As administrator, advance the stored festival clock to one minute after CP606's displayed closing time. This is intentionally a one-way operation and processes due closings; do it only in the disposable assessment instance. As organizer2, open attendance for CP606, mark both team members present, and finalize attendance. Expect attendance to become locked.
+5. **Judge and publish results.** Sign in separately as each of the three judges. On **Judge Dashboard**, submit whole-number Design, Execution and Impact scores from 0 to 100 for the team. Then, as organizer2, publish results from **Program**. Check the public page at `/results/CP606`; expect a ranked, immutable result and participant notifications.
+6. **Test an appeal and reports.** As participant1 (the recorded captain), submit an appeal for one criterion from **Statements**. As administrator, rule on it with a reason and, if accepting, a different certified whole score. Confirm the new ranking version and inspect **Festival Operations → Financial reports** and **Financial history**.
+7. **Optional refund/cancellation checks.** On this disposable instance, use a separate workshop entry to test payment, withdrawal before its registration closes, the 70% refund entitlement, and a refund installment. Use a separate unused event to test cancellation; cancellation is permanent for that event.
+8. **Check access control.** Try opening another role's pages and operations with the wrong account. The interface should deny the page, and the API should reject the request; an organizer must not be able to manage another organizer's event.
+
+**Expected end state:** CP606 remains scheduled, attendance is finalized, the three judges' submissions are recorded, results are visible with a published version, the appeal has a recorded ruling, and the report/history pages reflect the verified payment. Disposable assessment records can be discarded with that assessment database after testing.
+
 ### Legacy registration migration
 
 The migration command is report-only unless an explicit approved manifest is supplied:
