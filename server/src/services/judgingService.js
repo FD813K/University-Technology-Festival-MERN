@@ -11,15 +11,23 @@ const { HttpError } = require('../middleware/auth');
 const { requireFestival, withFestivalTransaction } = require('./festivalService');
 const { recordAudit } = require('./auditService');
 const { qualifyHeadcount, displayScore } = require('../utils/task3Rules');
+const { executeIdempotent } = require('./idempotencyService');
 
 function validateScores(scores) {
   const keys = ['design', 'execution', 'impact'];
   for (const key of keys) {
-    if (!Number.isInteger(Number(scores?.[key])) || Number(scores[key]) < 0 || Number(scores[key]) > 100) {
+    if (!Number.isInteger(scores?.[key]) || scores[key] < 0 || scores[key] > 100) {
       throw new HttpError(400, `${key} must be a whole score from 0 through 100.`);
     }
   }
-  return keys.reduce((result, key) => ({ ...result, [key]: Number(scores[key]) }), {});
+  return keys.reduce((result, key) => ({ ...result, [key]: scores[key] }), {});
+}
+
+function sameScores(current, submitted) {
+  return Boolean(current) &&
+    current.design === submitted.design &&
+    current.execution === submitted.execution &&
+    current.impact === submitted.impact;
 }
 
 async function assignJudges({ eventId, user, judgeIds }) {
@@ -115,7 +123,7 @@ async function saveDraft({ eventId, entryId, user, scores }) {
   });
 }
 
-async function submitEvaluation({ eventId, entryId, user, scores }) {
+async function submitEvaluation({ eventId, entryId, user, scores, idempotencyKey }) {
   if (!mongoose.isValidObjectId(eventId) || !mongoose.isValidObjectId(entryId)) {
     throw new HttpError(400, 'Event or entry identifier is invalid.');
   }
@@ -128,9 +136,6 @@ async function submitEvaluation({ eventId, entryId, user, scores }) {
     if (!event || event.format !== 'Competition' || !event.attendanceFinalizedAt) {
       throw new HttpError(409, 'Scores require a competition with finalized attendance.');
     }
-    if (await RankingVersion.exists({ event: event._id }).session(session)) {
-      throw new HttpError(409, 'Published results are locked.');
-    }
     const entry = await EventEntry.findOne({
       _id: entryId,
       event: event._id,
@@ -140,32 +145,51 @@ async function submitEvaluation({ eventId, entryId, user, scores }) {
     if (!entry) throw new HttpError(404, 'Eligible team entry not found.');
     const qualification = await teamQualification(entry, event, session);
     if (!qualification.qualified) throw new HttpError(409, qualification.reason);
-    let evaluation = await Evaluation.findOne({ event: event._id, entry: entry._id, judge: user._id }).session(session);
-    if (!evaluation) {
-      [evaluation] = await Evaluation.create([{ event: event._id, entry: entry._id, judge: user._id }], { session });
-    }
-    const version = { ...validated, author: user._id, submittedAt: festival.clock };
-    evaluation.current = version;
-    evaluation.versions.push(version);
-    evaluation.draft = undefined;
-    await evaluation.save({ session });
-    await JudgeAssignment.updateMany(
-      { event: event._id, fixedAt: null },
-      { $set: { fixedAt: festival.clock } },
-      { session }
-    );
-    await recordAudit({
-      event: event._id,
-      action: 'evaluation_submitted',
-      actor: user,
-      actorRole: user.role,
-      festivalTime: festival.clock,
-      entityType: 'Evaluation',
-      entityId: evaluation._id,
-      after: version,
+    return executeIdempotent({
+      key: idempotencyKey,
+      operation: 'judge_evaluation_submit',
+      request: {
+        eventId: String(event._id),
+        entryId: String(entry._id),
+        judgeId: String(user._id),
+        scores: validated,
+      },
       session,
+      run: async () => {
+        if (await RankingVersion.exists({ event: event._id }).session(session)) {
+          throw new HttpError(409, 'Published results are locked.');
+        }
+        let evaluation = await Evaluation.findOne({ event: event._id, entry: entry._id, judge: user._id }).session(session);
+        if (!evaluation) {
+          [evaluation] = await Evaluation.create([{ event: event._id, entry: entry._id, judge: user._id }], { session });
+        }
+        if (sameScores(evaluation.current, validated)) {
+          return { evaluation, duplicate: true };
+        }
+        const version = { ...validated, author: user._id, submittedAt: festival.clock };
+        evaluation.current = version;
+        evaluation.versions.push(version);
+        evaluation.draft = undefined;
+        await evaluation.save({ session });
+        await JudgeAssignment.updateMany(
+          { event: event._id, fixedAt: null },
+          { $set: { fixedAt: festival.clock } },
+          { session }
+        );
+        await recordAudit({
+          event: event._id,
+          action: 'evaluation_submitted',
+          actor: user,
+          actorRole: user.role,
+          festivalTime: festival.clock,
+          entityType: 'Evaluation',
+          entityId: evaluation._id,
+          after: version,
+          session,
+        });
+        return { evaluation, duplicate: false };
+      },
     });
-    return { evaluation, duplicate: false };
   });
 }
 
@@ -209,12 +233,27 @@ function average(scores, key) {
   return scores.reduce((sum, score) => sum + score[key], 0) / scores.length;
 }
 
+function compareRankings(a, b, createdAtByEntryId) {
+  const scoreOrder = b.total - a.total || b.impact - a.impact;
+  if (scoreOrder) return scoreOrder;
+  const festivalTimeOrder = new Date(a.submittedAt) - new Date(b.submittedAt);
+  if (festivalTimeOrder) return festivalTimeOrder;
+  const createdAtA = createdAtByEntryId.get(String(a.entryId));
+  const createdAtB = createdAtByEntryId.get(String(b.entryId));
+  return new Date(createdAtA || a.submittedAt) - new Date(createdAtB || b.submittedAt) ||
+    String(a.entryId).localeCompare(String(b.entryId));
+}
+
 async function calculateRanking(event, session) {
   const entries = await EventEntry.find({
     event: event._id,
     status: 'confirmed',
     active: true,
   }).populate('team', 'name').session(session).lean();
+  const createdAtByEntryId = new Map(entries.map((entry) => [
+    String(entry._id),
+    entry.createdAt,
+  ]));
   const rankings = [];
   for (const entry of entries) {
     const qualification = await teamQualification(entry, event, session);
@@ -272,11 +311,7 @@ async function calculateRanking(event, session) {
   }
   rankings
     .filter((ranking) => ranking.qualified)
-    .sort((a, b) =>
-      b.total - a.total ||
-      b.impact - a.impact ||
-      new Date(a.submittedAt) - new Date(b.submittedAt)
-    )
+    .sort((a, b) => compareRankings(a, b, createdAtByEntryId))
     .forEach((ranking, index) => {
       ranking.rank = index + 1;
     });
@@ -356,4 +391,7 @@ module.exports = {
   calculateRanking,
   publishResults,
   getResults,
+  validateScores,
+  sameScores,
+  compareRankings,
 };

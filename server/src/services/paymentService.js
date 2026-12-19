@@ -52,20 +52,33 @@ async function submitPayment({ entryId, user, reference, idempotencyKey }) {
     if (!event) throw new HttpError(404, 'Event not found.');
     const invoice = await ensureInvoice(entry, event, session);
     if (!invoice) throw new HttpError(409, 'Only confirmed entries have invoices.');
-    if (invoice.status === 'settled') {
-      return { invoice, duplicate: true, payment: null };
-    }
-    if (invoice.balance <= 0) {
-      invoice.status = 'settled';
-      await invoice.save({ session });
-      return { invoice, duplicate: true, payment: null };
-    }
 
     return executeIdempotent({
       key: idempotencyKey,
       operation: 'payment_submit',
+      request: {
+        entryId: String(entry._id),
+        participantId: String(user._id),
+        normalizedReference,
+      },
+      matchesLegacyResponse: (response) => {
+        if (response && response.payment) {
+          return String(response.payment.entry) === String(entry._id) &&
+            response.payment.normalizedReference === normalizedReference;
+        }
+        return Boolean(response && response.duplicate === true && response.invoice) &&
+          String(response.invoice.entry) === String(entry._id);
+      },
       session,
       run: async () => {
+        if (invoice.status === 'settled') {
+          return { invoice, duplicate: true, payment: null };
+        }
+        if (invoice.balance <= 0) {
+          invoice.status = 'settled';
+          await invoice.save({ session });
+          return { invoice, duplicate: true, payment: null };
+        }
         const pending = await PaymentSubmission.findOne({
           entry: entry._id,
           status: 'pending',

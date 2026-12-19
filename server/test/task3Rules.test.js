@@ -7,7 +7,13 @@ const IdempotencyRecord = require('../src/models/IdempotencyRecord');
 const { eventState } = require('../src/utils/states');
 const { publicEventJSON } = require('../src/controllers/publicController');
 const { errorHandler } = require('../src/middleware/errorHandler');
-const { executeIdempotent } = require('../src/services/idempotencyService');
+const { executeIdempotent, hashRequest } = require('../src/services/idempotencyService');
+const { scheduleNotificationDedupeKey } = require('../src/services/scheduleService');
+const {
+  compareRankings,
+  sameScores,
+  validateScores,
+} = require('../src/services/judgingService');
 const {
   roundHalfUp,
   chargeForFee,
@@ -65,6 +71,49 @@ test('Task 3 qualification rounds required headcount up and display scores half-
   assert.equal(qualifyHeadcount(3), 3);
   assert.equal(qualifyHeadcount(4), 3);
   assert.equal(displayScore(72.345), '72.35');
+});
+
+test('Task 3 schedule notification keys are unique per allocation version', () => {
+  const firstMove = scheduleNotificationDedupeKey('allocation', 1, 'entry', 'participant');
+  const retry = scheduleNotificationDedupeKey('allocation', 1, 'entry', 'participant');
+  const nextMove = scheduleNotificationDedupeKey('allocation', 2, 'entry', 'participant');
+  assert.equal(firstMove, retry);
+  assert.notEqual(firstMove, nextMove);
+});
+
+test('Task 3 judge scores require explicit whole-number values and retries can be recognized', () => {
+  const valid = { design: 0, execution: 50, impact: 100 };
+  assert.deepEqual(validateScores(valid), valid);
+  for (const invalid of ['', null, false, undefined, 1.5, -1, 101]) {
+    assert.throws(
+      () => validateScores({ design: invalid, execution: 50, impact: 100 }),
+      (error) => error.status === 400
+    );
+  }
+  assert.equal(sameScores({ ...valid, author: 'judge', submittedAt: new Date() }, valid), true);
+  assert.equal(sameScores({ ...valid, impact: 99 }, valid), false);
+  assert.equal(sameScores(null, valid), false);
+});
+
+test('Task 3 ranking ties use original creation order when festival timestamps match', () => {
+  const earlier = {
+    entryId: 'earlier-entry',
+    total: 80,
+    impact: 90,
+    submittedAt: new Date('2026-12-27T04:00:00.000Z'),
+  };
+  const later = {
+    entryId: 'later-entry',
+    total: 80,
+    impact: 90,
+    submittedAt: new Date('2026-12-27T04:00:00.000Z'),
+  };
+  const createdAtByEntryId = new Map([
+    ['earlier-entry', new Date('2026-12-19T10:00:00.000Z')],
+    ['later-entry', new Date('2026-12-19T10:01:00.000Z')],
+  ]);
+  assert.ok(compareRankings(earlier, later, createdAtByEntryId) < 0);
+  assert.ok(compareRankings(later, earlier, createdAtByEntryId) > 0);
 });
 
 test('Task 3 payment references and pending entry uniqueness are database constraints', () => {
@@ -169,8 +218,10 @@ test('Task 3 conflict responses expose affected records without roster details',
 test('Task 3 idempotency returns one recorded outcome and rejects reused operation keys', async () => {
   const originalFindOne = IdempotencyRecord.findOne;
   const originalCreate = IdempotencyRecord.create;
+  const request = { entryId: 'entry-id', normalizedReference: 'ref-123' };
   const existing = {
     operation: 'schedule_allocate',
+    requestHash: hashRequest(request),
     response: { allocationId: 'allocation-id' },
   };
   try {
@@ -183,6 +234,7 @@ test('Task 3 idempotency returns one recorded outcome and rejects reused operati
     const result = await executeIdempotent({
       key: 'schedule-key',
       operation: 'schedule_allocate',
+      request,
       run: async () => {
         throw new Error('Run must not execute for an existing outcome.');
       },
@@ -192,10 +244,64 @@ test('Task 3 idempotency returns one recorded outcome and rejects reused operati
       executeIdempotent({
         key: 'schedule-key',
         operation: 'payment_submit',
+        request,
         run: async () => ({}),
       }),
       (error) => error.status === 409
     );
+    await assert.rejects(
+      executeIdempotent({
+        key: 'schedule-key',
+        operation: 'schedule_allocate',
+        request: { ...request, entryId: 'other-entry' },
+        run: async () => ({}),
+      }),
+      (error) => error.status === 409
+    );
+
+    IdempotencyRecord.findOne = () => ({
+      session: async () => ({ operation: 'schedule_allocate', response: {} }),
+    });
+    await assert.rejects(
+      executeIdempotent({
+        key: 'legacy-key',
+        operation: 'schedule_allocate',
+        request,
+        run: async () => ({}),
+      }),
+      (error) => error.status === 409
+    );
+    const legacyResponse = { allocation: { version: 1 } };
+    IdempotencyRecord.findOne = () => ({
+      session: async () => ({
+        operation: 'schedule_allocate',
+        response: legacyResponse,
+      }),
+    });
+    const replayedLegacy = await executeIdempotent({
+      key: 'matching-legacy-key',
+      operation: 'schedule_allocate',
+      request,
+      matchesLegacyResponse: (response) => response.allocation.version === 1,
+      run: async () => assert.fail('matching legacy response should be replayed'),
+    });
+    assert.equal(replayedLegacy, legacyResponse);
+
+    let stored;
+    IdempotencyRecord.findOne = () => ({
+      session: async () => null,
+    });
+    IdempotencyRecord.create = async ([record]) => {
+      stored = record;
+    };
+    const newResult = await executeIdempotent({
+      key: 'new-key',
+      operation: 'payment_submit',
+      request,
+      run: async () => ({ paymentId: 'payment-id' }),
+    });
+    assert.deepEqual(newResult, { paymentId: 'payment-id' });
+    assert.equal(stored.requestHash, hashRequest(request));
   } finally {
     IdempotencyRecord.findOne = originalFindOne;
     IdempotencyRecord.create = originalCreate;

@@ -143,6 +143,7 @@ const submitEvaluation = asyncHandler(async (req, res) => {
     entryId: req.params.entryId,
     user: req.user,
     scores: req.body,
+    idempotencyKey: req.get('Idempotency-Key'),
   }));
 });
 

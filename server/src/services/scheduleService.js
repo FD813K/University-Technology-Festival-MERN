@@ -15,6 +15,10 @@ function normalizedCode(value) {
   return String(value || '').trim().toUpperCase();
 }
 
+function scheduleNotificationDedupeKey(allocationId, version, entryId, participantId) {
+  return `schedule:${allocationId}:${version}:${entryId}:${participantId}`;
+}
+
 async function createVenue({ user, code, name, seats }) {
   const normalizedName = String(name || '').trim();
   const venueCode = normalizedCode(code);
@@ -263,14 +267,34 @@ async function allocateEvent({
   }
   const startDate = new Date(start);
   const endDate = new Date(end);
-    return withFestivalTransaction(async (session) => executeIdempotent({
+  return withFestivalTransaction(async (session) => {
+    const event = await Event.findOne({ _id: eventId, organizer: user._id }).session(session);
+    if (!event) throw new HttpError(404, 'Event not found or you do not own it.');
+    return executeIdempotent({
       key: idempotencyKey,
       operation: 'schedule_allocate',
+      request: {
+        eventId: String(eventId),
+        organizerId: String(user._id),
+        venueId: String(venueId),
+        day,
+        start: startDate,
+        end: endDate,
+        expectedVersion,
+      },
+      matchesLegacyResponse: (response) => {
+        const allocation = response && response.allocation;
+        return Boolean(response && allocation) &&
+          String(response.event && (response.event._id || response.event.id)) === String(event._id) &&
+          String(allocation.venue) === String(venueId) &&
+          allocation.day === day &&
+          new Date(allocation.start).getTime() === startDate.getTime() &&
+          new Date(allocation.end).getTime() === endDate.getTime() &&
+          Number(allocation.version) === Number(expectedVersion) + 1;
+      },
       session,
       run: async () => {
         const festival = await requireFestival(session);
-        const event = await Event.findOne({ _id: eventId, organizer: user._id }).session(session);
-        if (!event) throw new HttpError(404, 'Event not found or you do not own it.');
         if (!event.published) throw new HttpError(409, 'Only published events can be allocated.');
         if (event.canceledAt) throw new HttpError(409, 'Canceled events cannot be scheduled.');
         if (event.attendanceOpenedAt) throw new HttpError(409, 'A session cannot be moved after attendance opens.');
@@ -334,7 +358,12 @@ async function allocateEvent({
             message: previousStatus === 'scheduled'
               ? `The session for ${event.code} was moved.`
               : `A session was allocated for ${event.code}.`,
-            dedupeKey: `schedule:${allocation._id}:${entry._id}:${member.participant}`,
+            dedupeKey: scheduleNotificationDedupeKey(
+              allocation._id,
+              allocation.version,
+              entry._id,
+              member.participant
+            ),
             occurredAt: festival.clock,
           }))
         );
@@ -354,8 +383,9 @@ async function allocateEvent({
           session,
         });
         return { event, allocation, conflicts: [] };
-      },
-    }));
+        },
+      });
+    });
 }
 
 module.exports = {
@@ -365,4 +395,5 @@ module.exports = {
   allocateEvent,
   findConflicts,
   entryScheduleConflicts,
+  scheduleNotificationDedupeKey,
 };

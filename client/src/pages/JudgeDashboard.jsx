@@ -24,12 +24,32 @@ export default function JudgeDashboard() {
     setNotice('');
     try {
       const body = scores[entryId] || {};
-      await api[submit ? 'post' : 'put'](
-        submit
-          ? `/judge/events/${eventId}/entries/${entryId}/evaluation`
-          : `/judge/events/${eventId}/entries/${entryId}/draft`,
-        body
-      );
+      if (submit) {
+        const storageKey = `judge-evaluation:${eventId}:${entryId}`;
+        const request = JSON.stringify(['design', 'execution', 'impact'].map((key) => body[key]));
+        const requestStorageKey = `${storageKey}:request`;
+        const idempotencyStorageKey = `${storageKey}:idempotency`;
+        let idempotencyKey = sessionStorage.getItem(idempotencyStorageKey);
+        if (sessionStorage.getItem(requestStorageKey) !== request || !idempotencyKey) {
+          idempotencyKey = crypto.randomUUID();
+          sessionStorage.setItem(requestStorageKey, request);
+          sessionStorage.setItem(idempotencyStorageKey, idempotencyKey);
+        }
+        await api.post(
+          `/judge/events/${eventId}/entries/${entryId}/evaluation`,
+          body,
+          { headers: { 'Idempotency-Key': idempotencyKey } }
+        );
+        if (
+          sessionStorage.getItem(requestStorageKey) === request &&
+          sessionStorage.getItem(idempotencyStorageKey) === idempotencyKey
+        ) {
+          sessionStorage.removeItem(requestStorageKey);
+          sessionStorage.removeItem(idempotencyStorageKey);
+        }
+      } else {
+        await api.put(`/judge/events/${eventId}/entries/${entryId}/draft`, body);
+      }
       await load();
     } catch (error) {
       setNotice(errorMessage(error));
@@ -62,7 +82,10 @@ export default function JudgeDashboard() {
                       value={scores[team.entryId]?.[criterion] ?? ''}
                       onChange={(e) => setScores((current) => ({
                         ...current,
-                        [team.entryId]: { ...current[team.entryId], [criterion]: Number(e.target.value) },
+                        [team.entryId]: {
+                          ...current[team.entryId],
+                          [criterion]: e.target.value === '' ? '' : Number(e.target.value),
+                        },
                       }))}
                     />
                   ))}
