@@ -154,6 +154,7 @@ async function participantDashboard(req, res, next) {
         status: entry.status,
         archived: Boolean(entry.archivedAt),
         legacy: false,
+        canWithdraw: String(entry.captain) === String(req.user._id),
         teamName: entry.team ? entry.team.name : null,
         captain: entry.captainName,
         members: entry.members,
@@ -179,6 +180,7 @@ async function participantDashboard(req, res, next) {
           : registration.legacyStatus || 'confirmed',
         archived: Boolean(registration.archivedAt),
         legacy: true,
+        canWithdraw: true,
         teamName: null,
         captain: req.user.name,
         members: [{

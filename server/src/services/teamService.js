@@ -319,6 +319,9 @@ async function transferCaptain({ teamId, user, participantId }) {
 }
 
 async function listParticipantTeams(userId) {
+  const festival = await requireFestival();
+  await processDueClosings(festival.clock);
+
   const memberships = await TeamMembership.find({ participant: userId })
     .populate({ path: 'team', populate: { path: 'event', select: 'code title closing published' } })
     .sort({ updatedAt: -1 })

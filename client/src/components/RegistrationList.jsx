@@ -77,6 +77,7 @@ export default function RegistrationList({ registrations = [], loading = false, 
               </Link>
               {registration.id &&
                 !registration.archived &&
+                registration.canWithdraw !== false &&
                 ['confirmed', 'waiting'].includes(registration.status) &&
                 registration.state === 'Open' && (
                   <button

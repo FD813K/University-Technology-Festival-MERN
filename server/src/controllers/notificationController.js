@@ -1,9 +1,14 @@
 const mongoose = require('mongoose');
 const Notification = require('../models/Notification');
 const { HttpError } = require('../middleware/auth');
+const { requireFestival } = require('../services/festivalService');
+const { processDueClosings } = require('../services/closingService');
 
 async function listMine(req, res, next) {
   try {
+    const festival = await requireFestival();
+    await processDueClosings(festival.clock);
+
     const [notifications, unreadCount] = await Promise.all([
       Notification.find({ recipient: req.user._id }).sort({ occurredAt: -1 }).limit(100).lean(),
       Notification.countDocuments({ recipient: req.user._id, readAt: null }),
