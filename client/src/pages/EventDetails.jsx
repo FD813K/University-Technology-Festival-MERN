@@ -156,14 +156,14 @@ export default function EventDetails() {
             ['Waiting list', `${event.queueSize ?? 0} entries`],
             ['Entry fee', `PKR ${event.fee.toLocaleString('en-PK')}`],
             ['Organizer', event.organizer || '—'],
-            ['Event date', event.scheduledDay || event.eventDate || 'Unscheduled'],
-            ['Event start time', event.scheduledStart
+            ['Event date', event.scheduleStatus === 'scheduled' ? event.scheduledDay || 'Unscheduled' : 'Unscheduled'],
+            ['Event start time', event.scheduleStatus === 'scheduled' && event.scheduledStart
               ? `${new Date(event.scheduledStart).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Karachi' })} PKT`
-              : event.eventStartTime ? `${event.eventStartTime} PKT` : 'To be announced'],
-            ['Event end time', event.scheduledEnd
+              : 'To be announced'],
+            ['Event end time', event.scheduleStatus === 'scheduled' && event.scheduledEnd
               ? `${new Date(event.scheduledEnd).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Karachi' })} PKT`
-              : event.eventEndTime ? `${event.eventEndTime} PKT` : 'To be announced'],
-            ['Venue', event.venueName || event.venue || 'To be announced'],
+              : 'To be announced'],
+            ['Venue', event.scheduleStatus === 'scheduled' ? event.venueName || 'To be announced' : 'To be announced'],
             ['Registration opens', event.openingDisplay],
             ['Registration closes', event.closingDisplay],
             ['Registration state', event.state],

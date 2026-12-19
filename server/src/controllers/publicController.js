@@ -31,7 +31,7 @@ function publicEventJSON(event, clock) {
     venue: event.venue || '',
     venueId: event.venueId?._id || event.venueId || null,
     venueCode: event.venueId?.code || null,
-    venueName: event.venueId?.name || event.venue || null,
+    venueName: event.venueId?.name || null,
     scheduledDay: event.scheduledDay || null,
     scheduledStart: event.scheduledStart ? event.scheduledStart.toISOString() : null,
     scheduledEnd: event.scheduledEnd ? event.scheduledEnd.toISOString() : null,

@@ -4,6 +4,7 @@ const PaymentSubmission = require('../src/models/PaymentSubmission');
 const Appeal = require('../src/models/Appeal');
 const Venue = require('../src/models/Venue');
 const { eventState } = require('../src/utils/states');
+const { publicEventJSON } = require('../src/controllers/publicController');
 const {
   roundHalfUp,
   chargeForFee,
@@ -82,4 +83,29 @@ test('Task 3 canceled events remain public cancellation records', () => {
     closing: new Date('2026-12-18T11:00:00Z'),
   };
   assert.equal(eventState(event, new Date('2026-12-18T10:30:00Z')), 'Canceled');
+});
+
+test('Task 3 unscheduled events never expose legacy venue fields as allocations', () => {
+  const event = {
+    _id: 'event-id',
+    code: 'LIVE1',
+    title: 'Live event',
+    description: 'Live event description',
+    format: 'Workshop',
+    fee: 100,
+    capacity: 10,
+    opening: new Date('2026-12-18T04:00:00Z'),
+    closing: new Date('2026-12-18T05:00:00Z'),
+    eventDate: '2026-12-27',
+    eventStartTime: '09:00',
+    eventEndTime: '10:00',
+    venue: 'Legacy Venue',
+    scheduleStatus: 'unscheduled',
+  };
+  const publicEvent = publicEventJSON(event, new Date('2026-12-18T04:30:00Z'));
+  assert.equal(publicEvent.scheduleStatus, 'unscheduled');
+  assert.equal(publicEvent.venueName, null);
+  assert.equal(publicEvent.scheduledDay, null);
+  assert.equal(publicEvent.scheduledStart, null);
+  assert.equal(publicEvent.scheduledEnd, null);
 });
