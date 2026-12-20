@@ -31,7 +31,7 @@ Do not run seed, reset, migration, or authenticated mutation workflows against t
 
 ### Post-push deployment smoke check (20 December 2026)
 
-Commit `7aa9aa1` was pushed to `origin/main`. The documented production frontend returned HTTP 200 and its served JavaScript bundle contained the Task 3 audit UI and schedule-version markers. The documented API's new `/api/admin/audit` endpoint returned the expected unauthenticated HTTP 401, confirming the protected route is present; no credentials or mutations were used. This is a smoke check, not a full authenticated acceptance or database test. The Vercel dashboard redirected to login, so deployment build logs and per-project deployment details could not be inspected.
+Commit `7aa9aa1` was pushed to `origin/main`. The documented production frontend returned HTTP 200 and its served JavaScript bundle contained the Task 3 audit UI and schedule-version markers. The documented API's new `/api/admin/audit` endpoint returned the expected unauthenticated HTTP 401, confirming the protected route is present; no credentials or mutations were used. After the user logged in, the Vercel dashboard confirmed both `university-technology-festival-mern` and `techfest-api` have **Ready** deployments in **Production**, sourced from `7aa9aa1`. The API deployment summary lists three build warnings, but is marked Ready; detailed warning logs were not reviewed. This remains a deployment smoke check, not a full authenticated acceptance or database test.
 
 ### Task 3 files changed
 
