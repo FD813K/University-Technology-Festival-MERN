@@ -1,6 +1,7 @@
 const KARACHI_OFFSET_MS = 5 * 60 * 60 * 1000;
 
 function partsInKarachi(value) {
+  if (value === null || value === undefined || value === '') return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
   const parts = new Intl.DateTimeFormat('en-CA', {
