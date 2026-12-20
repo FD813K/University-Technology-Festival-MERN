@@ -17,17 +17,21 @@ Implemented the supplied Task 3 corrections across registration and waiting clai
 - Backend syntax: `node --check` passed for 86 JavaScript files under `server/src` and `server/test`.
 - `git diff --check`: passed. Git emitted only line-ending normalization warnings for existing working-copy files.
 - Karachi-time conversion round-trip passed under Los Angeles, London, and Kolkata host time zones.
-- No npm audit, clean dependency installation, browser workflow, authenticated role/API test, live database test, or deployment test was performed as part of this follow-up.
+- No npm audit, clean dependency installation, authenticated role/API test, or live database test was performed as part of code verification. A separate post-push deployment smoke check is recorded below.
 
 ### Task 3 acceptance still outstanding
 
 - Full workflows A–G, including concurrent registrations/claims, organizer allocation refresh and stale-version behavior, judging submission, appeals, payments, and report filters.
 - Authenticated role/ownership checks and browser refresh/independent-session behavior.
 - Transaction, unique-index, rollback/retry, and cross-instance behavior against a confirmed disposable MongoDB replica set.
-- Live deployment verification.
+- Full Vercel build-log inspection and authenticated browser workflows remain outstanding; the Vercel dashboard requires an account login not available in this session.
 - Requirement-by-requirement comparison against the authoritative Task 3 PDF, which was not present in the inspected workspace/archives.
 
 Do not run seed, reset, migration, or authenticated mutation workflows against the configured database until its target is privately confirmed to be a dedicated disposable test database. No user credentials are needed in chat.
+
+### Post-push deployment smoke check (20 December 2026)
+
+Commit `7aa9aa1` was pushed to `origin/main`. The documented production frontend returned HTTP 200 and its served JavaScript bundle contained the Task 3 audit UI and schedule-version markers. The documented API's new `/api/admin/audit` endpoint returned the expected unauthenticated HTTP 401, confirming the protected route is present; no credentials or mutations were used. This is a smoke check, not a full authenticated acceptance or database test. The Vercel dashboard redirected to login, so deployment build logs and per-project deployment details could not be inspected.
 
 ### Task 3 files changed
 
