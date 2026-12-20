@@ -184,6 +184,18 @@ async function ruleAppeal({ appealId, user, decision, reason, certifiedScore }) 
     }
 
     await appeal.save({ session });
+    const entry = await EventEntry.findById(appeal.entry).session(session);
+    if (!entry) throw new HttpError(404, 'Appealed team entry not found.');
+    await Notification.create([{
+      recipient: entry.captain,
+      event: event._id,
+      eventCode: event.code,
+      entry: entry._id,
+      kind: 'appeal_ruling',
+      message: `Your appeal for ${event.code} was rejected. Reason: ${appeal.reason}`,
+      dedupeKey: `appeal-rejected:${appeal._id}:${entry.captain}`,
+      occurredAt: festival.clock,
+    }], { session });
     await recordAudit({
       event: event._id,
       action: 'appeal_rejected',

@@ -5,6 +5,7 @@ const judgingService = require('../services/judgingService');
 const appealService = require('../services/appealService');
 const cancellationService = require('../services/cancellationService');
 const reportService = require('../services/reportService');
+const auditService = require('../services/auditService');
 
 function asyncHandler(handler) {
   return async (req, res, next) => {
@@ -34,6 +35,7 @@ const updateVenue = asyncHandler(async (req, res) => {
   const venue = await scheduleService.updateVenue({
     user: req.user,
     venueId: req.params.id,
+    code: req.body.code,
     name: req.body.name,
     seats: req.body.seats,
   });
@@ -203,6 +205,14 @@ const history = asyncHandler(async (req, res) => {
   }));
 });
 
+const auditRecords = asyncHandler(async (req, res) => {
+  res.json(await auditService.listAudit(req.query));
+});
+
+const auditRecord = asyncHandler(async (req, res) => {
+  res.json({ auditRecord: await auditService.getAuditRecord(req.params.id) });
+});
+
 const publicResults = asyncHandler(async (req, res) => {
   res.json(await judgingService.getResults(req.params.code, req.params.version));
 });
@@ -232,5 +242,7 @@ module.exports = {
   pendingPayments,
   pendingAppeals,
   history,
+  auditRecords,
+  auditRecord,
   publicResults,
 };

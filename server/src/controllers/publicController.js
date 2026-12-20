@@ -35,6 +35,8 @@ function publicEventJSON(event, clock) {
     scheduledDay: event.scheduledDay || null,
     scheduledStart: event.scheduledStart ? event.scheduledStart.toISOString() : null,
     scheduledEnd: event.scheduledEnd ? event.scheduledEnd.toISOString() : null,
+    scheduledStartDisplay: event.scheduledStart ? formatKarachiDisplay(event.scheduledStart) : null,
+    scheduledEndDisplay: event.scheduledEnd ? formatKarachiDisplay(event.scheduledEnd) : null,
     scheduleStatus: event.scheduleStatus || 'unscheduled',
     scheduleVersion: event.scheduleVersion || 0,
     canceledAt: event.canceledAt ? event.canceledAt.toISOString() : null,
@@ -53,7 +55,10 @@ function publicEventJSON(event, clock) {
 async function homeSummary(req, res, next) {
   try {
     const festival = await requireFestival();
-    const published = await Event.find({ published: true }).populate('organizer', 'name').lean();
+    const published = await Event.find({ published: true })
+      .populate('organizer', 'name')
+      .populate('venueId', 'code name')
+      .lean();
     const clock = festival.clock;
 
     const closingSoon = published
@@ -65,17 +70,7 @@ async function homeSummary(req, res, next) {
         return a.code < b.code ? -1 : a.code > b.code ? 1 : 0;
       })
       .slice(0, 3)
-      .map((e) => ({
-        code: e.code,
-        title: e.title,
-        closing: e.closing.toISOString(),
-        closingDisplay: formatKarachiDisplay(e.closing),
-        eventDate: e.eventDate || null,
-        eventStartTime: e.eventStartTime || null,
-        eventEndTime: e.eventEndTime || null,
-        venue: e.venue || '',
-        state: eventState(e, clock),
-      }));
+      .map((event) => publicEventJSON(event, clock));
     const deadlineSummaries = await eventCapacitySummaries(
       published.filter((event) => closingSoon.some((deadline) => deadline.code === event.code))
     );

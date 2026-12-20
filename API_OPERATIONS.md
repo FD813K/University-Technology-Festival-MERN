@@ -20,7 +20,7 @@ The React application uses the Express API at `/api` in a same-origin deployment
 
 | Method | Operation | Purpose |
 |---|---|---|
-| `GET /api/participant/dashboard` | Participant dashboard | Read identity, allowance, entries, teams, notices and open events. |
+| `GET /api/participant/dashboard` | Participant dashboard | Read identity, allowance, entries, teams, notices and open events with authoritative structured allocation fields; unscheduled events have no invented date, time or venue. |
 | `PUT /api/participant/profile` | Update profile | Update the participant's profile details. |
 | `GET /api/participant/statements` | Statements | Read entry invoices, payments, refunds and withdrawal history. |
 | `POST /api/participant/entries/:entryId/payments` | Submit payment | Submit one simulated payment for the outstanding balance. Send `Idempotency-Key`. |
@@ -48,7 +48,7 @@ The React application uses the Express API at `/api` in a same-origin deployment
 | `POST /api/organizer/events/:id/publish` | Publish event | Publish an owned event after validation. |
 | `POST /api/organizer/events/:id/unpublish` | Unpublish event | Unpublish an owned event when its state allows it. |
 | `GET /api/organizer/events/:id/entries` | Event entries | Read capacity, claims, rosters and blocking members. |
-| `POST /api/organizer/events/:id/schedule` | Allocate/move | Allocate or move a published event with optimistic version checking. Send `Idempotency-Key` for a retry-safe allocation/move. |
+| `POST /api/organizer/events/:id/schedule` | Allocate/move | Allocate or move a published event with optimistic version checking. Send `day` and `start`/`end` as Pakistan wall time (`YYYY-MM-DDTHH:mm`); the server converts these to UTC. Send `Idempotency-Key` for a retry-safe allocation/move. |
 | `GET /api/organizer/venues` | Venues | Read active venue codes and seat counts. |
 | `GET /api/organizer/judges` | Judges | Read judge accounts for assignment. |
 | `POST /api/organizer/events/:id/judges` | Assign judges | Assign exactly three distinct judges to a scheduled competition. |
@@ -82,6 +82,8 @@ The React application uses the Express API at `/api` in a same-origin deployment
 | `POST /api/admin/appeals/:id/:decision` | Rule appeal | Accept or reject with a reason and, for acceptance, a certified whole score. |
 | `GET /api/admin/reports` | Financial reports | Filter jointly by organizer and event. |
 | `GET /api/admin/history` | Financial history | Retrieve by entry ID or normalized payment reference. |
+| `GET /api/admin/audit` | Audit history | List immutable operation records with event, action, actor and festival-time filters; paginated. |
+| `GET /api/admin/audit/:id` | Audit detail | Retrieve one immutable audit record, including before/after values. |
 | `GET /api/admin/users` | Account list | Read and filter accounts. |
 | `POST /api/admin/users` | Create account | Create organizer or judge accounts. |
 | `PUT /api/admin/festival` | Configure festival | Set title, date or initial clock. |

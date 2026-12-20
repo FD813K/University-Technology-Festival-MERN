@@ -9,6 +9,7 @@ const { HttpError } = require('../middleware/auth');
 const { requireFestival, festivalDates, withFestivalTransaction } = require('./festivalService');
 const { recordAudit } = require('./auditService');
 const { validSessionTime, sessionOnFestivalDay } = require('../utils/task3Rules');
+const { karachiToInstant } = require('../utils/time');
 const { executeIdempotent } = require('./idempotencyService');
 
 function normalizedCode(value) {
@@ -58,16 +59,47 @@ async function createVenue({ user, code, name, seats }) {
 }
 
 async function listVenues() {
-  return Venue.find().sort({ code: 1 }).lean();
+  const venues = await Venue.find().sort({ code: 1 }).lean();
+  if (!venues.length) return [];
+  const allocations = await EventAllocation.find({
+    venue: { $in: venues.map((venue) => venue._id) },
+    status: 'scheduled',
+  }).populate('event', 'code title format capacity').sort({ day: 1, start: 1 }).lean();
+  const byVenue = new Map(venues.map((venue) => [String(venue._id), []]));
+  for (const allocation of allocations) {
+    if (!allocation.event) continue;
+    byVenue.get(String(allocation.venue))?.push({
+      eventCode: allocation.event.code,
+      eventTitle: allocation.event.title,
+      day: allocation.day,
+      start: allocation.start,
+      end: allocation.end,
+      version: allocation.version,
+      requiredSeats: allocation.event.format === 'Competition'
+        ? allocation.event.capacity * 4
+        : allocation.event.capacity,
+    });
+  }
+  return venues.map((venue) => ({
+    ...venue,
+    allocations: byVenue.get(String(venue._id)) || [],
+  }));
 }
 
-async function updateVenue({ user, venueId, name, seats }) {
+async function updateVenue({ user, venueId, code, name, seats }) {
   if (!mongoose.isValidObjectId(venueId)) throw new HttpError(400, 'Venue identifier is invalid.');
   return withFestivalTransaction(async (session) => {
     const festival = await requireFestival(session);
     const venue = await Venue.findById(venueId).session(session);
     if (!venue) throw new HttpError(404, 'Venue not found.');
     const before = venue.toObject();
+    if (code !== undefined) {
+      const venueCode = normalizedCode(code);
+      if (!venueCode || !/^[A-Z0-9]+$/.test(venueCode)) {
+        throw new HttpError(400, 'Venue code may contain only uppercase letters and digits.');
+      }
+      venue.code = venueCode;
+    }
     if (name !== undefined) {
       if (!String(name).trim()) throw new HttpError(400, 'Venue name cannot be blank.');
       venue.name = String(name).trim();
@@ -82,7 +114,7 @@ async function updateVenue({ user, venueId, name, seats }) {
       const allocations = await EventAllocation.find({
         venue: venue._id,
         status: 'scheduled',
-      }).populate('event', 'format capacity').session(session).lean();
+      }).populate('event', 'code format capacity').session(session).lean();
       const incompatible = allocations.find((allocation) => {
         const required = allocation.event?.format === 'Competition'
           ? allocation.event.capacity * 4
@@ -90,13 +122,19 @@ async function updateVenue({ user, venueId, name, seats }) {
         return required && venue.seats < required;
       });
       if (incompatible) {
-        throw new HttpError(409, 'A venue capacity reduction cannot invalidate an existing allocation.');
+        const required = incompatible.event.format === 'Competition'
+          ? incompatible.event.capacity * 4
+          : incompatible.event.capacity;
+        throw new HttpError(
+          409,
+          `${incompatible.event.code} requires ${required} seats; this venue would have ${venue.seats}. Capacity cannot be reduced below an active allocation requirement.`
+        );
       }
     }
     try {
       await venue.save({ session });
     } catch (error) {
-      if (error && error.code === 11000) throw new HttpError(409, 'Venue name must be unique.');
+      if (error && error.code === 11000) throw new HttpError(409, 'Venue code and name must be unique.');
       throw error;
     }
     await recordAudit({
@@ -150,6 +188,8 @@ async function findConflicts(event, venueId, start, end, session) {
         type: 'venue',
         allocationId: allocation._id,
         eventId: allocation.event,
+        start: allocation.start,
+        end: allocation.end,
       });
     }
 
@@ -181,6 +221,8 @@ async function findConflicts(event, venueId, start, end, session) {
         type: 'participant',
         allocationId: allocation._id,
         eventId: allocation.event,
+        start: allocation.start,
+        end: allocation.end,
       });
     }
   }
@@ -204,6 +246,8 @@ async function findConflicts(event, venueId, start, end, session) {
         type: 'judge',
         allocationId: allocation._id,
         eventId: allocation.event,
+        start: allocation.start,
+        end: allocation.end,
       });
     }
   }
@@ -249,6 +293,8 @@ async function entryScheduleConflicts(event, roster, session) {
     allocationId: allocation._id,
     eventId: allocation.event,
     eventCode: codes.get(String(allocation.event)) || 'Unknown',
+    start: allocation.start,
+    end: allocation.end,
   }));
 }
 
@@ -265,8 +311,11 @@ async function allocateEvent({
   if (!mongoose.isValidObjectId(eventId) || !mongoose.isValidObjectId(venueId)) {
     throw new HttpError(400, 'Event or venue identifier is invalid.');
   }
-  const startDate = new Date(start);
-  const endDate = new Date(end);
+  const startDate = start instanceof Date ? start : karachiToInstant(start);
+  const endDate = end instanceof Date ? end : karachiToInstant(end);
+  if (!startDate || !endDate) {
+    throw new HttpError(400, 'Session start and end must be valid Pakistan-time date and time values (YYYY-MM-DDTHH:mm).');
+  }
   return withFestivalTransaction(async (session) => {
     const event = await Event.findOne({ _id: eventId, organizer: user._id }).session(session);
     if (!event) throw new HttpError(404, 'Event not found or you do not own it.');
@@ -299,7 +348,21 @@ async function allocateEvent({
         if (event.canceledAt) throw new HttpError(409, 'Canceled events cannot be scheduled.');
         if (event.attendanceOpenedAt) throw new HttpError(409, 'A session cannot be moved after attendance opens.');
         if (event.scheduleStatus === 'scheduled' && expectedVersion !== event.scheduleVersion) {
-          throw new HttpError(409, 'This allocation is obsolete. Retrieve the current allocation and retry.');
+          const current = await EventAllocation.findOne({
+            event: event._id,
+            status: 'scheduled',
+          }).populate('venue', 'code name').session(session).lean();
+          const error = new HttpError(409, 'This allocation is obsolete. Review the current allocation before retrying.');
+          error.latestAllocation = current ? {
+            venueId: current.venue?._id || current.venue,
+            venueCode: current.venue?.code || null,
+            venueName: current.venue?.name || null,
+            day: current.day,
+            start: current.start,
+            end: current.end,
+            version: current.version,
+          } : null;
+          throw error;
         }
         const venue = await Venue.findById(venueId).session(session);
         if (!venue) throw new HttpError(404, 'Venue not found.');

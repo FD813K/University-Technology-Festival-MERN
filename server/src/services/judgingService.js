@@ -3,6 +3,7 @@ const Event = require('../models/Event');
 const EventEntry = require('../models/EventEntry');
 const EntryAttendance = require('../models/EntryAttendance');
 const JudgeAssignment = require('../models/JudgeAssignment');
+const EventAllocation = require('../models/EventAllocation');
 const Evaluation = require('../models/Evaluation');
 const RankingVersion = require('../models/RankingVersion');
 const Notification = require('../models/Notification');
@@ -21,6 +22,23 @@ function validateScores(scores) {
     }
   }
   return keys.reduce((result, key) => ({ ...result, [key]: scores[key] }), {});
+}
+
+function validateDraftScores(scores) {
+  if (!scores || typeof scores !== 'object' || Array.isArray(scores)) {
+    throw new HttpError(400, 'Draft scores must be an object.');
+  }
+  const result = {};
+  for (const key of ['design', 'execution', 'impact']) {
+    if (Object.prototype.hasOwnProperty.call(scores, key)) {
+      const value = scores[key];
+      if (!Number.isInteger(value) || value < 0 || value > 100) {
+        throw new HttpError(400, `${key} must be a whole score from 0 through 100.`);
+      }
+      result[key] = value;
+    }
+  }
+  return result;
 }
 
 function sameScores(current, submitted) {
@@ -44,6 +62,15 @@ async function assignJudges({ eventId, user, judgeIds }) {
     if (event.format !== 'Competition' || event.scheduleStatus !== 'scheduled') {
       throw new HttpError(409, 'Judges can be assigned only to scheduled competitions.');
     }
+    const allocation = await EventAllocation.findOne({
+      event: event._id,
+      status: 'scheduled',
+    }).session(session);
+    if (!allocation || !(allocation.start instanceof Date) || !(allocation.end instanceof Date) ||
+      Number.isNaN(allocation.start.getTime()) || Number.isNaN(allocation.end.getTime()) ||
+      allocation.start.getTime() >= allocation.end.getTime()) {
+      throw new HttpError(409, 'Judges can be assigned only to a competition with a valid active session.');
+    }
     if (event.attendanceOpenedAt) throw new HttpError(409, 'Judge assignments cannot change after attendance opens.');
     const existing = await JudgeAssignment.find({ event: event._id }).session(session);
     if (existing.some((assignment) => assignment.fixedAt)) {
@@ -51,6 +78,48 @@ async function assignJudges({ eventId, user, judgeIds }) {
     }
     const judges = await User.find({ _id: { $in: judgeIds }, role: 'judge' }).session(session);
     if (judges.length !== 3) throw new HttpError(400, 'Every selected account must be a judge.');
+    const existingJudgeIds = existing.map((assignment) => String(assignment.judge)).sort();
+    const requestedJudgeIds = judgeIds.map(String).sort();
+    if (existingJudgeIds.length === 3 &&
+      existingJudgeIds.every((id, index) => id === requestedJudgeIds[index])) {
+      return { event, judgeIds, duplicate: true };
+    }
+    const otherAssignments = await JudgeAssignment.find({
+      event: { $ne: event._id },
+      judge: { $in: judgeIds },
+    }).session(session).lean();
+    const otherEventIds = [...new Set(otherAssignments.map((assignment) => String(assignment.event)))];
+    const conflictingAllocations = otherEventIds.length
+      ? await EventAllocation.find({
+        event: { $in: otherEventIds },
+        status: 'scheduled',
+        start: { $lt: allocation.end },
+        end: { $gt: allocation.start },
+      }).session(session).lean()
+      : [];
+    if (conflictingAllocations.length) {
+      const events = await Event.find({
+        _id: { $in: conflictingAllocations.map((item) => item.event) },
+      }).select('code').session(session).lean();
+      const eventCodes = new Map(events.map((item) => [String(item._id), item.code]));
+      const conflictingJudgeIds = new Set(
+        otherAssignments
+          .filter((assignment) => conflictingAllocations.some(
+            (item) => String(item.event) === String(assignment.event)
+          ))
+          .map((assignment) => String(assignment.judge))
+      );
+      const conflicts = conflictingAllocations.map((item) => ({
+        type: 'judge',
+        eventCode: eventCodes.get(String(item.event)) || 'Unknown',
+        judgeIds: judgeIds.filter((id) => conflictingJudgeIds.has(String(id))),
+        start: item.start,
+        end: item.end,
+      }));
+      const error = new HttpError(409, 'One or more selected judges have a conflicting scheduled session.');
+      error.conflicts = conflicts;
+      throw error;
+    }
     await JudgeAssignment.deleteMany({ event: event._id }, { session });
     await JudgeAssignment.insertMany(judgeIds.map((judge) => ({
       event: event._id,
@@ -92,7 +161,7 @@ async function saveDraft({ eventId, entryId, user, scores }) {
   if (!mongoose.isValidObjectId(eventId) || !mongoose.isValidObjectId(entryId)) {
     throw new HttpError(400, 'Event or entry identifier is invalid.');
   }
-  const validated = validateScores(scores);
+  const validated = validateDraftScores(scores);
   return withFestivalTransaction(async (session) => {
     const festival = await requireFestival(session);
     const assignment = await JudgeAssignment.findOne({ event: eventId, judge: user._id }).session(session);
@@ -385,6 +454,7 @@ async function getResults(eventCode, version) {
 
 module.exports = {
   assignJudges,
+  validateDraftScores,
   saveDraft,
   submitEvaluation,
   listJudgeCompetitions,

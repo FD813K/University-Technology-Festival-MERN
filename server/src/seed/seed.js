@@ -166,7 +166,6 @@ async function seed() {
       Evaluation.deleteMany({}),
       RankingVersion.deleteMany({}),
       Appeal.deleteMany({}),
-      AuditLog.deleteMany({}),
       IdempotencyRecord.deleteMany({}),
     ]);
   }

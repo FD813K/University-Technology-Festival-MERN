@@ -13,6 +13,7 @@ const { requireFestival, withFestivalTransaction } = require('./festivalService'
 const { processDueClosings, processDueClosingsInSession } = require('./closingService');
 const { settleAllWaitingClaims } = require('./entryService');
 const { roundHalfUp } = require('../utils/task3Rules');
+const { recordAudit } = require('./auditService');
 
 async function withdrawEntry({ entryId, eventId, user, reason }) {
   if (!mongoose.isValidObjectId(entryId)) throw new HttpError(400, 'Entry identifier is invalid.');
@@ -51,10 +52,23 @@ async function withdrawEntry({ entryId, eventId, user, reason }) {
         throw new HttpError(409, 'Entries may be withdrawn only before registration closes.');
       }
       const now = currentFestival.clock;
+      const before = legacy.toObject();
       legacy.legacyStatus = 'withdrawn';
       legacy.withdrawnAt = now;
       legacy.withdrawalReason = legacyReason;
       await legacy.save({ session });
+      await recordAudit({
+        event: legacyEvent._id,
+        action: 'event_withdrawn',
+        actor: user,
+        actorRole: user.role,
+        festivalTime: now,
+        entityType: 'EventRegistration',
+        entityId: legacy._id,
+        before,
+        after: legacy.toObject(),
+        session,
+      });
       await Notification.create([{
         recipient: legacy.participant,
         event: legacyEvent._id,
@@ -91,11 +105,24 @@ async function withdrawEntry({ entryId, eventId, user, reason }) {
 
     const now = currentFestival.clock;
     const hadConfirmedPlace = entry.status === 'confirmed';
+    const before = entry.toObject();
     entry.status = 'withdrawn';
     entry.active = false;
     entry.withdrawnAt = now;
     entry.withdrawalReason = withdrawalReason;
     await entry.save({ session });
+    await recordAudit({
+      event: event._id,
+      action: 'event_withdrawn',
+      actor: user,
+      actorRole: user.role,
+      festivalTime: now,
+      entityType: 'EventEntry',
+      entityId: entry._id,
+      before,
+      after: entry.toObject(),
+      session,
+    });
     const invoice = await EntryInvoice.findOne({ entry: entry._id }).session(session);
     if (invoice) {
       if (hadConfirmedPlace && invoice.verifiedAmount > 0) {

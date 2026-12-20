@@ -14,6 +14,7 @@ const originalFindFestival = Festival.findOneAndUpdate;
 const originalFindEvent = Event.findById;
 const originalFindEntry = EventEntry.findById;
 const originalFindInvoice = EntryInvoice.findOne;
+const originalCreateInvoice = EntryInvoice.create;
 const originalFindPayment = PaymentSubmission.findOne;
 const originalFindIdempotencyRecord = IdempotencyRecord.findOne;
 
@@ -69,12 +70,74 @@ test('payment retry returns its cached result after the invoice is settled', asy
   assert.equal(result, cachedResponse);
 });
 
+test('invoice creation uses immutable entry fee and actual confirmation time', async () => {
+  const confirmedAt = new Date('2026-12-18T11:59:00.000Z');
+  let created;
+  EntryInvoice.findOne = () => ({ session: async () => null });
+  EntryInvoice.create = async ([values]) => {
+    created = values;
+    return [values];
+  };
+  try {
+    await paymentService.ensureInvoice({
+      _id: '3123456789abcdef01234567',
+      status: 'confirmed',
+      eventFeeSnapshot: 100,
+      submittedAt: new Date('2026-12-18T10:00:00.000Z'),
+      confirmedAt,
+    }, {
+      _id: '2123456789abcdef01234567',
+      code: 'CP606',
+      fee: 1000,
+      opening: new Date('2026-12-18T10:00:00.000Z'),
+      closing: new Date('2026-12-18T14:00:00.000Z'),
+    }, {});
+    assert.equal(created.originalFee, 100);
+    assert.equal(created.originalConfirmationAt, confirmedAt);
+    assert.equal(created.discountPercent, 10);
+    assert.equal(created.charge, 90);
+  } finally {
+    EntryInvoice.findOne = originalFindInvoice;
+    EntryInvoice.create = originalCreateInvoice;
+  }
+});
+
+test('invoice creation refuses to invent missing historical financial snapshots', async () => {
+  let created = false;
+  EntryInvoice.findOne = () => ({ session: async () => null });
+  EntryInvoice.create = async () => {
+    created = true;
+    return [];
+  };
+  try {
+    await assert.rejects(
+      paymentService.ensureInvoice({
+        _id: '3123456789abcdef01234567',
+        status: 'confirmed',
+        submittedAt: new Date('2026-12-18T10:00:00.000Z'),
+      }, {
+        _id: '2123456789abcdef01234567',
+        code: 'CP606',
+        fee: 1000,
+        opening: new Date('2026-12-18T10:00:00.000Z'),
+        closing: new Date('2026-12-18T14:00:00.000Z'),
+      }, {}),
+      (error) => error.status === 409
+    );
+    assert.equal(created, false);
+  } finally {
+    EntryInvoice.findOne = originalFindInvoice;
+    EntryInvoice.create = originalCreateInvoice;
+  }
+});
+
 test.after(() => {
   festivalService.withFestivalTransaction = originalTransaction;
   Festival.findOneAndUpdate = originalFindFestival;
   Event.findById = originalFindEvent;
   EventEntry.findById = originalFindEntry;
   EntryInvoice.findOne = originalFindInvoice;
+  EntryInvoice.create = originalCreateInvoice;
   PaymentSubmission.findOne = originalFindPayment;
   IdempotencyRecord.findOne = originalFindIdempotencyRecord;
 });

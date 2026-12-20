@@ -14,9 +14,14 @@ async function ensureInvoice(entry, event, session) {
   if (!entry || entry.status !== 'confirmed') return null;
   const existing = await EntryInvoice.findOne({ entry: entry._id }).session(session);
   if (existing) return existing;
-  const confirmationAt = entry.confirmedAt || entry.submittedAt;
+  const confirmationAt = entry.confirmedAt;
+  const originalFee = entry.eventFeeSnapshot;
+  if (!Number.isInteger(originalFee) || !confirmationAt ||
+    !(confirmationAt instanceof Date) || Number.isNaN(confirmationAt.getTime())) {
+    throw new HttpError(409, 'Cannot create an invoice: the entry is missing its original fee or confirmation-time snapshot.');
+  }
   const { discountPercent, charge } = chargeForFee(
-    event.fee,
+    originalFee,
     confirmationAt,
     event.opening,
     event.closing
@@ -25,7 +30,7 @@ async function ensureInvoice(entry, event, session) {
     entry: entry._id,
     event: event._id,
     eventCode: event.code,
-    originalFee: event.fee,
+    originalFee,
     originalConfirmationAt: confirmationAt,
     discountPercent,
     charge,
@@ -165,13 +170,6 @@ async function participantStatements(userId) {
     active: { $in: [true, false] },
     'members.participant': userId,
   }).sort({ submittedAt: -1 }).lean();
-  for (const entry of entries) {
-    if (entry.status === 'confirmed') {
-      const event = await Event.findById(entry.event).lean();
-      if (event) await ensureInvoice(entry, event);
-    }
-
-  }
   const invoices = await EntryInvoice.find({
     entry: { $in: entries.map((entry) => entry._id) },
   }).lean();
@@ -187,6 +185,7 @@ async function participantStatements(userId) {
     return {
       entry,
       invoice,
+      financialDataMissing: entry.status === 'confirmed' && !invoice,
       payments: payments.filter((payment) => String(payment.invoice) === String(invoice?._id)),
       refunds: refunds.filter((refund) => String(refund.invoice) === String(invoice?._id)),
     };

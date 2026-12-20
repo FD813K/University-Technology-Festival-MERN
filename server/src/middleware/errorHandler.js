@@ -9,6 +9,7 @@ function errorHandler(err, req, res, next) {
   if (err.status) {
     const body = { message: err.message };
     if (err.conflicts) body.conflicts = err.conflicts;
+    if (err.latestAllocation !== undefined) body.latestAllocation = err.latestAllocation;
     return res.status(err.status).json(body);
   }
   if (err.type === 'entity.parse.failed') {

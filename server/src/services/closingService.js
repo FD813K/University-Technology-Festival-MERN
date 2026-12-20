@@ -6,6 +6,7 @@ const CompetitionTeam = require('../models/CompetitionTeam');
 const EventRegistration = require('../models/EventRegistration');
 const Notification = require('../models/Notification');
 const { withFestivalTransaction } = require('./festivalService');
+const { recordAudit } = require('./auditService');
 
 async function processDueClosingsInSession(through, session) {
   const events = await Event.find({
@@ -18,6 +19,10 @@ async function processDueClosingsInSession(through, session) {
     .session(session);
 
   for (const event of events) {
+    const before = {
+      closingProcessedAt: event.closingProcessedAt || null,
+      registrationState: 'Open',
+    };
     const pendingInvitations = await Invitation.find({ event: event._id, status: 'pending' })
       .populate('team', 'name')
       .session(session);
@@ -85,6 +90,21 @@ async function processDueClosingsInSession(through, session) {
 
     event.closingProcessedAt = event.closing;
     await event.save({ session });
+    await recordAudit({
+      event: event._id,
+      action: 'event_closing_processed',
+      actorRole: 'System',
+      festivalTime: event.closing,
+      entityType: 'Event',
+      entityId: event._id,
+      before,
+      after: {
+        closingProcessedAt: event.closingProcessedAt,
+        expiredInvitationIds: pendingInvitations.map((invitation) => invitation._id),
+        expiredWaitingEntryIds: waitingIds,
+      },
+      session,
+    });
   }
 
   return events.length;

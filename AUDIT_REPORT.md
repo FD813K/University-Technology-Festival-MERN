@@ -5,7 +5,70 @@
 **Scope:** Current workspace source, manifests/lockfiles, documentation, tests, and existing `UTFF.zip`.  
 **Overall:** **NOT READY FOR FINAL CERTIFICATION.** Task 1 views/routes are retained and Task 2 team registration, waiting lists, invitations, notifications, organizer entry views, and closing processing have been implemented. Server unit tests and the frontend production build pass. Live multi-instance concurrency and database-backed HTTP acceptance checks remain unverified. No migration was run; legacy records, including CP606, remain unchanged by migration.
 
-**Latest verification:** 18 December 2026 — `npm run check` passed (48 server tests and production client build); syntax checks passed for 56 backend JavaScript files; root/server/client npm audits reported zero vulnerabilities. Starting `npm run dev` brought up the frontend and API; the proxied `/api/auth/me` returned its expected unauthenticated 401, and the browser Events page loaded eight events without a network error at both `localhost` and `127.0.0.1`. The catalog request uses the configured database and invokes normal due-closing processing; no migration was run and no legacy/CP606 record was deliberately modified.
+**Latest verification:** 20 December 2026 — Task 3 follow-up: `npm.cmd run check` passed (81 server tests; production client build), `node --check` passed for 86 backend JavaScript files, and `git diff --check` passed. Pakistan-time input conversion round-tripped correctly with host time zones `America/Los_Angeles`, `Europe/London`, and `Asia/Kolkata`. Earlier 18 December checks are historical and are not a substitute for the checks listed here. No authenticated browser/API acceptance tests or database-backed scenarios were run; the configured database was not verified as disposable. No seed/reset/migration command was run, no credentials or `.env` values were read or changed, and no package manifest or lockfile was changed. The Task 3 authoritative PDF was not found in the repository or inspected archives; implementation was checked against the supplied Task 3 brief and current project docs.
+
+## Task 3 follow-up (20 December 2026)
+
+Implemented the supplied Task 3 corrections across registration and waiting claims, schedule allocation, judging, appeals, invoices, audit history, organizer/admin reporting, participant views, event occurrence fields, and venue handling. Added focused regression tests for invoice snapshots, appeal rejection, audit filtering/system actors, judge assignment, schedule handling, and Task 3 business rules. These changes remain uncommitted and unstaged.
+
+### Verification completed
+
+- `npm.cmd run check`: 81 tests passed, 0 failed; Vite 6.4.6 production build succeeded (129 modules).
+- Backend syntax: `node --check` passed for 86 JavaScript files under `server/src` and `server/test`.
+- `git diff --check`: passed. Git emitted only line-ending normalization warnings for existing working-copy files.
+- Karachi-time conversion round-trip passed under Los Angeles, London, and Kolkata host time zones.
+- No npm audit, clean dependency installation, browser workflow, authenticated role/API test, live database test, or deployment test was performed as part of this follow-up.
+
+### Task 3 acceptance still outstanding
+
+- Full workflows A–G, including concurrent registrations/claims, organizer allocation refresh and stale-version behavior, judging submission, appeals, payments, and report filters.
+- Authenticated role/ownership checks and browser refresh/independent-session behavior.
+- Transaction, unique-index, rollback/retry, and cross-instance behavior against a confirmed disposable MongoDB replica set.
+- Live deployment verification.
+- Requirement-by-requirement comparison against the authoritative Task 3 PDF, which was not present in the inspected workspace/archives.
+
+Do not run seed, reset, migration, or authenticated mutation workflows against the configured database until its target is privately confirmed to be a dedicated disposable test database. No user credentials are needed in chat.
+
+### Task 3 files changed
+
+- `API_OPERATIONS.md`
+- `client/src/components/EventSchedule.jsx`
+- `client/src/components/RegistrationList.jsx`
+- `client/src/pages/AdminTask3.jsx`
+- `client/src/pages/ManageEvents.jsx`
+- `client/src/pages/Notifications.jsx`
+- `client/src/pages/OrganizerEventEntries.jsx`
+- `client/src/pages/OrganizerProgram.jsx`
+- `client/src/pages/ParticipantStatements.jsx`
+- `client/src/pages/Results.jsx`
+- `client/src/pages/Teams.jsx`
+- `client/src/utils/karachiTime.js` (new)
+- `server/src/controllers/eventController.js`
+- `server/src/controllers/publicController.js`
+- `server/src/controllers/task3Controller.js`
+- `server/src/controllers/userController.js`
+- `server/src/middleware/errorHandler.js`
+- `server/src/models/AuditLog.js`
+- `server/src/models/Evaluation.js`
+- `server/src/routes/index.js`
+- `server/src/seed/seed.js`
+- `server/src/services/appealService.js`
+- `server/src/services/auditService.js`
+- `server/src/services/closingService.js`
+- `server/src/services/entryService.js`
+- `server/src/services/judgingService.js`
+- `server/src/services/paymentService.js`
+- `server/src/services/registrationService.js`
+- `server/src/services/reportService.js`
+- `server/src/services/scheduleService.js`
+- `server/src/services/withdrawalService.js`
+- `server/src/utils/eventValidation.js`
+- `server/test/appealService.test.js` (new)
+- `server/test/auditService.test.js` (new)
+- `server/test/judgingAssignment.test.js` (new)
+- `server/test/paymentService.test.js`
+- `server/test/scheduleService.test.js`
+- `server/test/task3Rules.test.js`
 
 ## Status summary
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import api, { errorMessage } from '../api/client';
+import { formatKarachiDisplay, formatKarachiInput, karachiInputToISOString } from '../utils/karachiTime';
 
 export default function OrganizerProgram() {
   const [events, setEvents] = useState(null);
@@ -11,7 +12,7 @@ export default function OrganizerProgram() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState('');
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (refreshSchedule = false) => {
     try {
       const [eventResponse, venueResponse, judgeResponse] = await Promise.all([
         api.get('/organizer/events'),
@@ -21,6 +22,20 @@ export default function OrganizerProgram() {
       setEvents(eventResponse.data.events);
       setVenues(venueResponse.data.venues);
       setJudges(judgeResponse.data.judges);
+      setSchedule((current) => {
+        const next = { ...current };
+        for (const event of eventResponse.data.events) {
+          if (refreshSchedule || !next[event.id]) {
+            next[event.id] = {
+              venueId: event.venueId?._id || event.venueId || '',
+              day: event.scheduledDay || '',
+              start: formatKarachiInput(event.scheduledStart),
+              end: formatKarachiInput(event.scheduledEnd),
+            };
+          }
+        }
+        return next;
+      });
       setNotice('');
     } catch (error) {
       setNotice(errorMessage(error));
@@ -45,7 +60,7 @@ export default function OrganizerProgram() {
     setNotice('');
     try {
       await api.post(`/organizer/events/${eventId}/${path}`, body, headers ? { headers } : undefined);
-      await load();
+      await load(true);
       await loadEntries(eventId);
     } catch (error) {
       setNotice(errorMessage(error));
@@ -56,14 +71,51 @@ export default function OrganizerProgram() {
 
   const allocate = async (event) => {
     const value = schedule[event.id] || {};
+    const start = karachiInputToISOString(value.start);
+    const end = karachiInputToISOString(value.end);
+    if (!value.venueId || !value.day || !start || !end) {
+      setNotice('Select a venue, festival day, and valid PKT start and end times.');
+      return;
+    }
     const key = `schedule:${event.id}:${value.venueId}:${value.day}:${value.start}:${value.end}:${event.scheduleVersion}`;
-    await act(event.id, 'schedule', {
-      venueId: value.venueId,
-      day: value.day,
-      start: value.start ? new Date(value.start).toISOString() : undefined,
-      end: value.end ? new Date(value.end).toISOString() : undefined,
-      expectedVersion: event.scheduleVersion,
-    }, { 'Idempotency-Key': key });
+    setBusy(event.id);
+    setNotice('');
+    try {
+      await api.post(`/organizer/events/${event.id}/schedule`, {
+        venueId: value.venueId,
+        day: value.day,
+        start: value.start,
+        end: value.end,
+        expectedVersion: event.scheduleVersion,
+      }, { headers: { 'Idempotency-Key': key } });
+      await load(true);
+      await loadEntries(event.id);
+    } catch (error) {
+      const current = error.response?.data?.latestAllocation;
+      if (current) {
+        setSchedule((previous) => ({
+          ...previous,
+          [event.id]: {
+            venueId: current.venueId || '',
+            day: current.day || '',
+            start: formatKarachiInput(current.start),
+            end: formatKarachiInput(current.end),
+          },
+        }));
+        await load(true);
+      }
+      const conflicts = error.response?.data?.conflicts;
+      const detail = Array.isArray(conflicts) && conflicts.length
+        ? ` Conflicts: ${conflicts.map((item) =>
+          `${item.eventCode || 'Event'} (${item.type}${item.start && item.end
+            ? `, ${formatKarachiDisplay(item.start)}–${formatKarachiDisplay(item.end)}`
+            : ''})`
+        ).join('; ')}.`
+        : '';
+      setNotice(`${error.response?.data?.message || errorMessage(error)}${detail}`);
+    } finally {
+      setBusy('');
+    }
   };
 
   if (!events) return <div className="loading-state">Loading program…</div>;
@@ -76,17 +128,33 @@ export default function OrganizerProgram() {
         <article className="card" key={event.id}>
           <div className="section-heading">
             <div><span className="event-code">{event.code}</span><h2 className="mt-2">{event.title}</h2></div>
-            <span className="section-kicker">{event.scheduleStatus || 'unscheduled'}</span>
+            <span className="section-kicker">{event.scheduleStatus || 'unscheduled'} · allocation v{event.scheduleVersion || 0}</span>
           </div>
+          {event.scheduleStatus === 'scheduled' && (
+            <p className="mt-3 text-sm text-zinc-400">
+              Current allocation: {venues.find((venue) => String(venue._id) === String(event.venueId?._id || event.venueId))?.code || 'Venue'} ·
+              {' '}{event.scheduledDay} · {formatKarachiDisplay(event.scheduledStart)}–{formatKarachiDisplay(event.scheduledEnd)}
+            </p>
+          )}
           <div className="mt-4 grid gap-3 md:grid-cols-4">
             <select className="input" value={schedule[event.id]?.venueId || ''} onChange={(e) => setSchedule((c) => ({ ...c, [event.id]: { ...c[event.id], venueId: e.target.value } }))}>
               <option value="">Venue</option>
               {venues.map((venue) => <option value={venue._id} key={venue._id}>{venue.code} · {venue.name} · {venue.seats} seats</option>)}
             </select>
             <input className="input" type="date" value={schedule[event.id]?.day || ''} onChange={(e) => setSchedule((c) => ({ ...c, [event.id]: { ...c[event.id], day: e.target.value } }))} />
-            <input className="input" type="datetime-local" value={schedule[event.id]?.start || ''} onChange={(e) => setSchedule((c) => ({ ...c, [event.id]: { ...c[event.id], start: e.target.value } }))} />
-            <input className="input" type="datetime-local" value={schedule[event.id]?.end || ''} onChange={(e) => setSchedule((c) => ({ ...c, [event.id]: { ...c[event.id], end: e.target.value } }))} />
+            <input className="input" aria-label="Session start in Pakistan time" type="datetime-local" step="1800" value={schedule[event.id]?.start || ''} onChange={(e) => setSchedule((c) => ({ ...c, [event.id]: { ...c[event.id], start: e.target.value } }))} />
+            <input className="input" aria-label="Session end in Pakistan time" type="datetime-local" step="1800" value={schedule[event.id]?.end || ''} onChange={(e) => setSchedule((c) => ({ ...c, [event.id]: { ...c[event.id], end: e.target.value } }))} />
           </div>
+          {(() => {
+            const selectedVenue = venues.find((venue) => String(venue._id) === String(schedule[event.id]?.venueId));
+            const requiredSeats = event.format === 'Competition' ? event.capacity * 4 : event.capacity;
+            return (
+              <p className={`mt-2 text-sm ${selectedVenue && selectedVenue.seats < requiredSeats ? 'text-rose-300' : 'text-zinc-400'}`}>
+                Required seats: {requiredSeats} · Venue capacity: {selectedVenue ? selectedVenue.seats : 'Select a venue'}
+                {selectedVenue && selectedVenue.seats < requiredSeats ? ' · Insufficient capacity for this event.' : ''}
+              </p>
+            );
+          })()}
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" className="btn btn-primary" disabled={busy === event.id} onClick={() => allocate(event)}>Allocate or move session</button>
             <button type="button" className="btn btn-secondary" disabled={busy === event.id} onClick={() => act(event.id, 'open-attendance')}>Open attendance</button>

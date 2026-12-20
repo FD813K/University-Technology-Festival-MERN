@@ -25,6 +25,19 @@ function entrantKey(kind, id) {
   return `${kind}:${id}`;
 }
 
+function chooseRegistrationStatus({ occupancy, capacity, conflicts, allowanceExceeded }) {
+  if (occupancy >= capacity) return 'waiting';
+  if (conflicts.length) {
+    const error = new HttpError(409, 'The available place conflicts with a confirmed session.');
+    error.conflicts = conflicts;
+    throw error;
+  }
+  if (allowanceExceeded) {
+    throw new HttpError(409, 'A team member has reached the limit of 5 confirmed festival entries.');
+  }
+  return 'confirmed';
+}
+
 async function findExisting(event, participantId, teamId) {
   if (event.format === 'Competition') {
     if (!teamId) return null;
@@ -199,14 +212,22 @@ async function submitEntry({ eventCode, participant, teamId }) {
       await settleEventClaims(currentEvent, session);
       const occupancy = await countConfirmedForEvent(currentEvent._id, session);
       const conflicts = await entryScheduleConflicts(currentEvent, roster, session);
-      const confirmed = occupancy < currentEvent.capacity && conflicts.length === 0;
-      if (confirmed) {
+      let allowanceExceeded = false;
+      if (occupancy < currentEvent.capacity) {
         for (const member of roster) {
           if (await countConfirmedForParticipant(member.participant, session) >= 5) {
-            throw new HttpError(409, `${member.name} has reached the limit of 5 confirmed festival entries.`);
+            allowanceExceeded = true;
+            break;
           }
         }
       }
+      const status = chooseRegistrationStatus({
+        occupancy,
+        capacity: currentEvent.capacity,
+        conflicts,
+        allowanceExceeded,
+      });
+      const confirmed = status === 'confirmed';
 
       const submittedAt = currentFestival.clock;
       let queueSequence;
@@ -306,4 +327,4 @@ async function submitEntry({ eventCode, participant, teamId }) {
   }
 }
 
-module.exports = { submitEntry, findExisting, entrantKey };
+module.exports = { submitEntry, findExisting, entrantKey, chooseRegistrationStatus };

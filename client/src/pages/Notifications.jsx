@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import api, { errorMessage } from '../api/client';
+import { formatKarachiDisplay } from '../utils/karachiTime';
 
 export default function Notifications() {
   const [data, setData] = useState(null);
@@ -63,7 +64,7 @@ export default function Notifications() {
                 <div>
                   <p className="text-sm leading-6">{notice.message}</p>
                   <p className="mt-2 text-xs text-zinc-500">
-                    {new Date(notice.occurredAt).toLocaleString()}
+                    {formatKarachiDisplay(notice.occurredAt)}
                     {notice.eventCode ? ` · ${notice.eventCode}` : ''}
                   </p>
                 </div>

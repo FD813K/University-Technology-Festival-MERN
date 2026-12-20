@@ -35,6 +35,18 @@ function validateEventOccurrence(eventDate, startTime, endTime, festivalDates) {
   return problems;
 }
 
+function validateOptionalEventOccurrence(eventDate, startTime, endTime, festivalDates) {
+  const hasAnyValue = [eventDate, startTime, endTime]
+    .some((value) =>
+      value !== undefined &&
+      value !== null &&
+      (typeof value !== 'string' || value.trim() !== '')
+    );
+  return hasAnyValue
+    ? validateEventOccurrence(eventDate, startTime, endTime, festivalDates)
+    : [];
+}
+
 /**
  * Parses an integer form/API value without treating null or an empty string as
  * zero. Returns null when absent, fractional, unsafe, or outside the range.
@@ -51,4 +63,9 @@ function parseWholeNumberInRange(value, minimum, maximum) {
   return value;
 }
 
-module.exports = { isValidEventCode, parseWholeNumberInRange, validateEventOccurrence };
+module.exports = {
+  isValidEventCode,
+  parseWholeNumberInRange,
+  validateEventOccurrence,
+  validateOptionalEventOccurrence,
+};

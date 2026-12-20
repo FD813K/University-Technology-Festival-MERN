@@ -4,11 +4,21 @@ const EventEntry = require('../models/EventEntry');
 const EntryInvoice = require('../models/EntryInvoice');
 const PaymentSubmission = require('../models/PaymentSubmission');
 const RefundInstallment = require('../models/RefundInstallment');
+const User = require('../models/User');
 const { HttpError } = require('../middleware/auth');
 
 async function reports({ organizerId, eventId }) {
   if (organizerId && !mongoose.isValidObjectId(organizerId)) throw new HttpError(400, 'Organizer identifier is invalid.');
   if (eventId && !mongoose.isValidObjectId(eventId)) throw new HttpError(400, 'Event identifier is invalid.');
+  if (organizerId) {
+    const organizer = await User.findById(organizerId).select('role').lean();
+    if (!organizer || organizer.role !== 'organizer') {
+      throw new HttpError(400, 'Organizer filter must identify an organizer account.');
+    }
+  }
+  if (eventId && !await Event.exists({ _id: eventId })) {
+    throw new HttpError(404, 'Event filter does not identify an event.');
+  }
   const eventQuery = {};
   if (organizerId) eventQuery.organizer = organizerId;
   if (eventId) eventQuery._id = eventId;

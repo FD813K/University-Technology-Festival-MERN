@@ -6,6 +6,8 @@ const Notification = require('../models/Notification');
 const { ensureInvoice } = require('./paymentService');
 const { entryScheduleConflicts } = require('./scheduleService');
 const { requireFestival } = require('./festivalService');
+const { eventState } = require('../utils/states');
+const { recordAudit } = require('./auditService');
 const DIVISION_RANK = { B: 0, A: 1, C: 2 };
 const PARTICIPANT_ALLOWANCE = 5;
 
@@ -65,16 +67,65 @@ async function countConfirmedForParticipant(participantId, session) {
 }
 
 async function canConfirmEntry(entry, session) {
+  const invalidEntry = !entry ||
+    entry.status !== 'waiting' ||
+    !entry.active ||
+    entry.archivedAt ||
+    !Number.isInteger(entry.eventFeeSnapshot) ||
+    !Array.isArray(entry.members) ||
+    entry.members.length === 0;
+  if (invalidEntry) return false;
+  const event = await Event.findById(entry.event).session(session);
+  if (!event || !event.published || event.canceledAt) return false;
+  const festival = await requireFestival(session);
+  if (eventState(event, festival.clock) !== 'Open') return false;
+  const memberIds = entry.members.map((member) => member.participant);
+  const activeMemberships = await EntryMember.countDocuments({
+    entry: entry._id,
+    participant: { $in: memberIds },
+    active: true,
+  }).session(session);
+  if (activeMemberships !== memberIds.length) return false;
   for (const member of entry.members) {
     if (await countConfirmedForParticipant(member.participant, session) >= PARTICIPANT_ALLOWANCE) {
       return false;
     }
   }
-  const event = await Event.findById(entry.event).session(session);
   if (event && (await entryScheduleConflicts(event, entry.members, session)).length) {
     return false;
   }
   return true;
+}
+
+async function entryConfirmationBlockers(entry, session) {
+  const blockers = { blockingMembers: [], blockingConflicts: [], unavailable: false };
+  if (!entry || entry.status !== 'waiting' || !entry.active || entry.archivedAt ||
+    !Number.isInteger(entry.eventFeeSnapshot) ||
+    !Array.isArray(entry.members) || !entry.members.length) {
+    blockers.unavailable = true;
+    return blockers;
+  }
+  const event = await Event.findById(entry.event).session(session);
+  const festival = await requireFestival(session);
+  if (!event || !event.published || event.canceledAt || eventState(event, festival.clock) !== 'Open') {
+    blockers.unavailable = true;
+    return blockers;
+  }
+  const memberIds = entry.members.map((member) => member.participant);
+  const activeMemberships = await EntryMember.countDocuments({
+    entry: entry._id,
+    participant: { $in: memberIds },
+    active: true,
+  }).session(session);
+  if (activeMemberships !== memberIds.length) blockers.unavailable = true;
+  for (const member of entry.members) {
+    const confirmedCount = await countConfirmedForParticipant(member.participant, session);
+    if (confirmedCount >= PARTICIPANT_ALLOWANCE) {
+      blockers.blockingMembers.push({ ...member, confirmedCount, allowance: PARTICIPANT_ALLOWANCE });
+    }
+  }
+  blockers.blockingConflicts = await entryScheduleConflicts(event, entry.members, session);
+  return blockers;
 }
 
 async function notifyEntryMembers(entry, kind, message, dedupePrefix, session, occurredAt = new Date()) {
@@ -95,6 +146,7 @@ async function notifyEntryMembers(entry, kind, message, dedupePrefix, session, o
 async function confirmWaitingEntry(entry, session) {
   const festival = await requireFestival(session);
   const now = festival.clock;
+  const before = entry.toObject();
   entry.status = 'confirmed';
   entry.confirmedAt = now;
   await entry.save({ session });
@@ -108,6 +160,17 @@ async function confirmWaitingEntry(entry, session) {
     session,
     now
   );
+  await recordAudit({
+    event: event._id,
+    action: 'entry_promoted',
+    actorRole: 'System',
+    festivalTime: now,
+    entityType: 'EventEntry',
+    entityId: entry._id,
+    before,
+    after: entry.toObject(),
+    session,
+  });
 }
 
 async function settleEventClaims(event, session) {
@@ -257,6 +320,7 @@ module.exports = {
   countWaitingForEvent,
   countConfirmedForParticipant,
   canConfirmEntry,
+  entryConfirmationBlockers,
   notifyEntryMembers,
   settleEventClaims,
   settleAllWaitingClaims,

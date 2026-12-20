@@ -1,6 +1,7 @@
 const bcrypt = require('bcrypt');
 const User = require('../models/User');
 const Event = require('../models/Event');
+const EventAllocation = require('../models/EventAllocation');
 const EventRegistration = require('../models/EventRegistration');
 const EventEntry = require('../models/EventEntry');
 const EntryMember = require('../models/EntryMember');
@@ -136,6 +137,36 @@ async function participantDashboard(req, res, next) {
         .map((registration) => String(registration.event._id))
     );
     const capacitySummaries = await eventCapacitySummaries(published);
+    const referencedEventIds = [...new Set([
+      ...published.map((event) => event._id).filter(Boolean).map(String),
+      ...entries.map((entry) => entry.event?._id || entry.event).filter(Boolean).map(String),
+      ...registrations.map((registration) => registration.event?._id || registration.event).filter(Boolean).map(String),
+    ])];
+    const allocations = referencedEventIds.length
+      ? await EventAllocation.find({
+        event: { $in: referencedEventIds },
+        status: 'scheduled',
+      }).populate('venue', 'code name').lean()
+      : [];
+    const allocationByEvent = new Map(allocations.map((allocation) => [
+      String(allocation.event),
+      allocation,
+    ]));
+    const allocationFields = (eventId) => {
+      const allocation = allocationByEvent.get(String(eventId));
+      return {
+        scheduleStatus: allocation ? 'scheduled' : 'unscheduled',
+        allocationStatus: allocation ? 'scheduled' : 'unscheduled',
+        scheduledDay: allocation?.day || null,
+        scheduledStart: allocation?.start ? allocation.start.toISOString() : null,
+        scheduledEnd: allocation?.end ? allocation.end.toISOString() : null,
+        scheduledStartDisplay: allocation?.start ? formatKarachiDisplay(allocation.start) : null,
+        scheduledEndDisplay: allocation?.end ? formatKarachiDisplay(allocation.end) : null,
+        venueCode: allocation?.venue?.code || null,
+        venueName: allocation?.venue?.name || null,
+        allocationVersion: allocation?.version || null,
+      };
+    };
     const openEvents = published
       .filter((e) => eventState(e, clock) === 'Open')
       .sort((a, b) => {
@@ -148,23 +179,26 @@ async function participantDashboard(req, res, next) {
         format: e.format,
         fee: e.fee,
         ...capacitySummaries.get(String(e._id)),
+        registrationState: eventState(e, clock),
+        ...allocationFields(e._id),
         isRegistered: Boolean(entryByEvent.get(String(e._id)) || legacyEventIds.has(String(e._id))),
         entryStatus: entryByEvent.get(String(e._id)) || (legacyEventIds.has(String(e._id)) ? 'confirmed' : null),
         closing: e.closing.toISOString(),
         closingDisplay: formatKarachiDisplay(e.closing),
-        eventDate: e.eventDate || null,
-        eventStartTime: e.eventStartTime || null,
-        eventEndTime: e.eventEndTime || null,
-        venue: e.venue || '',
       }));
     const myRegistrations = [
-      ...entries.map((entry) => ({
+      ...entries.map((entry) => {
+        const eventId = entry.event?._id || entry.event;
+        const capacity = capacitySummaries.get(String(eventId));
+        return {
         id: entry._id,
         code: entry.event ? entry.event.code : entry.eventCode,
         title: entry.event ? entry.event.title : entry.eventTitleSnapshot || entry.eventCode,
         format: entry.event ? entry.event.format : entry.eventFormatSnapshot,
-        fee: entry.event ? entry.event.fee : entry.eventFeeSnapshot || 0,
+        fee: entry.eventFeeSnapshot ?? null,
         state: entry.event ? eventState(entry.event, clock) : 'Closed',
+        registrationState: entry.event ? eventState(entry.event, clock) : 'Closed',
+        entryStatus: entry.status,
         status: entry.status,
         archived: Boolean(entry.archivedAt),
         legacy: false,
@@ -175,23 +209,27 @@ async function participantDashboard(req, res, next) {
         submittedAt: entry.submittedAt,
         confirmedAt: entry.confirmedAt || null,
         closingDisplay: entry.event ? formatKarachiDisplay(entry.event.closing) : '',
-        eventDate: entry.event ? entry.event.eventDate || null : null,
-        eventStartTime: entry.event ? entry.event.eventStartTime || null : null,
-        eventEndTime: entry.event ? entry.event.eventEndTime || null : null,
-        venue: entry.event ? entry.event.venue || '' : '',
+        queueSize: capacity?.queueSize || 0,
+        ...allocationFields(eventId),
         registeredAt: formatKarachiDisplay(entry.submittedAt),
-      })),
+      }; }),
       ...registrations
-      .map((registration) => ({
+      .map((registration) => {
+        const eventId = registration.event?._id || registration.event;
+        return {
         id: registration._id,
         code: registration.event ? registration.event.code : registration.eventCodeSnapshot || 'Unknown event',
         title: registration.event ? registration.event.title : registration.eventTitleSnapshot || 'Historical registration',
         format: registration.event ? registration.event.format : registration.eventFormatSnapshot || 'Unknown',
-        fee: registration.event ? registration.event.fee : registration.eventFeeSnapshot || 0,
+        fee: registration.eventFeeSnapshot ?? null,
         state: registration.event ? eventState(registration.event, clock) : 'Closed',
         status: registration.supersededByEntry
           ? 'superseded'
           : registration.legacyStatus || 'confirmed',
+        entryStatus: registration.supersededByEntry
+          ? 'superseded'
+          : registration.legacyStatus || 'confirmed',
+        registrationState: registration.event ? eventState(registration.event, clock) : 'Closed',
         archived: Boolean(registration.archivedAt),
         legacy: true,
         canWithdraw: true,
@@ -207,12 +245,9 @@ async function participantDashboard(req, res, next) {
         confirmedAt: registration.createdAt,
         supersededByEntry: registration.supersededByEntry || null,
         closingDisplay: registration.event ? formatKarachiDisplay(registration.event.closing) : '',
-        eventDate: registration.event ? registration.event.eventDate || null : null,
-        eventStartTime: registration.event ? registration.event.eventStartTime || null : null,
-        eventEndTime: registration.event ? registration.event.eventEndTime || null : null,
-        venue: registration.event ? registration.event.venue || '' : '',
+        ...allocationFields(eventId),
         registeredAt: formatKarachiDisplay(registration.createdAt),
-      })),
+      }; }),
     ].sort((a, b) => new Date(b.submittedAt) - new Date(a.submittedAt));
     const teams = await listParticipantTeams(req.user._id);
 

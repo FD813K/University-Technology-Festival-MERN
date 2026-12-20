@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import api, { errorMessage } from '../api/client';
+import { formatKarachiDisplay, karachiInputToISOString } from '../utils/karachiTime';
 
 const currency = new Intl.NumberFormat('en-PK', { maximumFractionDigits: 0 });
 
@@ -17,27 +18,42 @@ export default function AdminTask3() {
   const [payments, setPayments] = useState([]);
   const [appeals, setAppeals] = useState([]);
   const [reports, setReports] = useState([]);
+  const [availableReports, setAvailableReports] = useState([]);
+  const [organizers, setOrganizers] = useState([]);
   const [venue, setVenue] = useState({ code: '', name: '', seats: '' });
+  const [venueEdits, setVenueEdits] = useState({});
   const [reason, setReason] = useState({});
   const [cancel, setCancel] = useState({ eventId: '', reason: '' });
   const [refund, setRefund] = useState({ entryId: '', transactionId: '', amount: '', reason: '' });
   const [history, setHistory] = useState({ entryId: '', reference: '' });
   const [historyData, setHistoryData] = useState(null);
   const [reportQuery, setReportQuery] = useState('');
+  const [reportFilters, setReportFilters] = useState({ organizerId: '', eventId: '' });
+  const [reportPage, setReportPage] = useState(1);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [auditFilters, setAuditFilters] = useState({ event: '', action: '', actor: '', from: '', to: '' });
+  const [auditRecords, setAuditRecords] = useState([]);
+  const [auditPagination, setAuditPagination] = useState({ page: 1, limit: 25, total: 0, pages: 0 });
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState('');
+  const [selectedAudit, setSelectedAudit] = useState(null);
   const [notice, setNotice] = useState('');
 
   const load = useCallback(async () => {
     try {
-      const [venueResponse, paymentResponse, appealResponse, reportResponse] = await Promise.all([
+      const [venueResponse, paymentResponse, appealResponse, reportResponse, userResponse] = await Promise.all([
         api.get('/admin/venues'),
         api.get('/admin/payments'),
         api.get('/admin/appeals'),
         api.get('/admin/reports'),
+        api.get('/admin/users', { params: { role: 'organizer' } }),
       ]);
       setVenues(venueResponse.data.venues);
       setPayments(paymentResponse.data.payments);
       setAppeals(appealResponse.data.appeals);
       setReports(reportResponse.data.reports);
+      setAvailableReports(reportResponse.data.reports);
+      setOrganizers(userResponse.data.users);
       setNotice('');
     } catch (error) {
       setNotice(errorMessage(error));
@@ -48,6 +64,40 @@ export default function AdminTask3() {
     load();
   }, [load]);
 
+  const loadAudit = useCallback(async (page, filters) => {
+    setAuditLoading(true);
+    setAuditError('');
+    try {
+      const from = filters.from ? karachiInputToISOString(filters.from) : undefined;
+      const to = filters.to ? karachiInputToISOString(filters.to) : undefined;
+      if ((filters.from && !from) || (filters.to && !to)) {
+        throw new Error('Enter valid Pakistan-time date and time filters.');
+      }
+      const response = await api.get('/admin/audit', {
+        params: {
+          event: filters.event.trim() || undefined,
+          action: filters.action.trim() || undefined,
+          actor: filters.actor.trim() || undefined,
+          from,
+          to,
+          page,
+          limit: 25,
+        },
+      });
+      setAuditRecords(response.data.auditRecords);
+      setAuditPagination(response.data.pagination);
+      setSelectedAudit(null);
+    } catch (error) {
+      setAuditError(errorMessage(error));
+    } finally {
+      setAuditLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAudit(1, { event: '', action: '', actor: '', from: '', to: '' });
+  }, [loadAudit]);
+
   const createVenue = async (event) => {
     event.preventDefault();
     try {
@@ -56,6 +106,74 @@ export default function AdminTask3() {
       await load();
     } catch (error) {
       setNotice(errorMessage(error));
+    }
+  };
+
+  const updateVenue = async (item) => {
+    const values = venueEdits[item._id] || item;
+    try {
+      await api.put(`/admin/venues/${item._id}`, {
+        code: values.code,
+        name: values.name,
+        seats: Number(values.seats),
+      });
+      setVenueEdits((current) => {
+        const next = { ...current };
+        delete next[item._id];
+        return next;
+      });
+      await load();
+    } catch (error) {
+      setNotice(errorMessage(error));
+    }
+  };
+
+  const applyReportFilters = async (event) => {
+    event.preventDefault();
+    setReportLoading(true);
+    try {
+      const response = await api.get('/admin/reports', {
+        params: {
+          organizerId: reportFilters.organizerId || undefined,
+          eventId: reportFilters.eventId || undefined,
+        },
+      });
+      setReports(response.data.reports);
+      setReportPage(1);
+      setNotice('');
+    } catch (error) {
+      setNotice(errorMessage(error));
+    } finally {
+      setReportLoading(false);
+    }
+  };
+
+  const clearReportFilters = async () => {
+    setReportFilters({ organizerId: '', eventId: '' });
+    setReportQuery('');
+    setReportPage(1);
+    setReportLoading(true);
+    try {
+      const response = await api.get('/admin/reports');
+      setReports(response.data.reports);
+      setNotice('');
+    } catch (error) {
+      setNotice(errorMessage(error));
+    } finally {
+      setReportLoading(false);
+    }
+  };
+
+  const viewAuditRecord = async (id) => {
+    setAuditLoading(true);
+    setAuditError('');
+    try {
+      const response = await api.get(`/admin/audit/${id}`);
+      setSelectedAudit(response.data.auditRecord);
+    } catch (error) {
+      setAuditError(errorMessage(error));
+    } finally {
+      setAuditLoading(false);
     }
   };
 
@@ -125,6 +243,12 @@ export default function AdminTask3() {
   const filteredReports = sortedReports.filter((report) =>
     `${report.event.code} ${report.event.title}`.toLowerCase().includes(reportQuery.trim().toLowerCase())
   );
+  const reportPageSize = 10;
+  const reportPageCount = Math.max(1, Math.ceil(filteredReports.length / reportPageSize));
+  const pagedReports = filteredReports.slice((reportPage - 1) * reportPageSize, reportPage * reportPageSize);
+  const reportEventOptions = availableReports.filter((report) =>
+    !reportFilters.organizerId || String(report.event.organizer) === reportFilters.organizerId
+  );
   const reportTotals = reports.reduce((totals, report) => ({
     receipts: totals.receipts + Number(report.verifiedReceipts || 0),
     refunds: totals.refunds + Number(report.refundsPaid || 0),
@@ -150,6 +274,7 @@ export default function AdminTask3() {
         <a className="btn btn-secondary px-3 py-2 text-sm" href="#appeals">Appeals</a>
         <a className="btn btn-secondary px-3 py-2 text-sm" href="#controls">Event controls</a>
         <a className="btn btn-secondary px-3 py-2 text-sm" href="#history">History</a>
+        <a className="btn btn-secondary px-3 py-2 text-sm" href="#audit">Audit trail</a>
         <a className="btn btn-secondary px-3 py-2 text-sm" href="#reports">Financial reports</a>
       </nav>
 
@@ -171,14 +296,33 @@ export default function AdminTask3() {
           <EmptyState>No venues have been created yet.</EmptyState>
         ) : (
           <div className="data-table-wrap mt-4">
-            <table className="data-table min-w-[560px]">
-              <thead><tr><th className="th">Code</th><th className="th">Venue</th><th className="th text-right">Seats</th></tr></thead>
+            <table className="data-table min-w-[940px]">
+              <thead><tr><th className="th">Code</th><th className="th">Venue</th><th className="th">Seats</th><th className="th">Active allocations</th><th className="th">Action</th></tr></thead>
               <tbody>
                 {[...venues].sort((a, b) => a.code.localeCompare(b.code)).map((item) => (
                   <tr key={item._id || item.code}>
-                    <td className="td font-semibold">{item.code}</td>
-                    <td className="td">{item.name}</td>
-                    <td className="td text-right">{Number(item.seats).toLocaleString('en-PK')}</td>
+                    <td className="td">
+                      <input className="input min-w-24" aria-label={`Code for ${item.code}`} value={(venueEdits[item._id] || item).code} onChange={(e) => setVenueEdits((current) => ({ ...current, [item._id]: { ...(current[item._id] || item), code: e.target.value } }))} />
+                    </td>
+                    <td className="td">
+                      <input className="input min-w-40" aria-label={`Name for ${item.code}`} value={(venueEdits[item._id] || item).name} onChange={(e) => setVenueEdits((current) => ({ ...current, [item._id]: { ...(current[item._id] || item), name: e.target.value } }))} />
+                    </td>
+                    <td className="td">
+                      <input className="input w-24" aria-label={`Seats for ${item.code}`} type="number" min="1" step="1" value={(venueEdits[item._id] || item).seats} onChange={(e) => setVenueEdits((current) => ({ ...current, [item._id]: { ...(current[item._id] || item), seats: e.target.value } }))} />
+                    </td>
+                    <td className="td">
+                      {item.allocations?.length
+                        ? item.allocations.map((allocation) => (
+                          <p key={`${allocation.eventCode}-${allocation.version}`} className="mb-1 text-xs">
+                            {allocation.eventCode} · {allocation.day} · {formatKarachiDisplay(allocation.start)}–{formatKarachiDisplay(allocation.end)}
+                            {' '}· {allocation.requiredSeats} seats
+                          </p>
+                        ))
+                        : <span className="text-sm text-zinc-500">No active allocations</span>}
+                    </td>
+                    <td className="td">
+                      <button type="button" className="btn btn-secondary" onClick={() => updateVenue(item)}>Save venue</button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -316,6 +460,64 @@ export default function AdminTask3() {
         )}
       </section>
 
+      <section id="audit" className="card scroll-mt-24">
+        <div className="mb-4">
+          <h2 className="font-display text-xl font-semibold">Administrator audit trail</h2>
+          <p className="mt-1 text-sm text-zinc-400">Immutable record of administrative and event operations, in festival time.</p>
+        </div>
+        <form className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3" onSubmit={(event) => {
+          event.preventDefault();
+          loadAudit(1, auditFilters);
+        }}>
+          <input className="input" aria-label="Audit event code" placeholder="Event code" value={auditFilters.event} onChange={(e) => setAuditFilters({ ...auditFilters, event: e.target.value })} />
+          <input className="input" aria-label="Audit action" placeholder="Exact action" value={auditFilters.action} onChange={(e) => setAuditFilters({ ...auditFilters, action: e.target.value })} />
+          <input className="input" aria-label="Audit actor" placeholder="Actor name, email or System" value={auditFilters.actor} onChange={(e) => setAuditFilters({ ...auditFilters, actor: e.target.value })} />
+          <label className="text-xs text-zinc-500">From (PKT)<input className="input mt-1" type="datetime-local" value={auditFilters.from} onChange={(e) => setAuditFilters({ ...auditFilters, from: e.target.value })} /></label>
+          <label className="text-xs text-zinc-500">To (PKT)<input className="input mt-1" type="datetime-local" value={auditFilters.to} onChange={(e) => setAuditFilters({ ...auditFilters, to: e.target.value })} /></label>
+          <button type="submit" className="btn btn-primary self-end" disabled={auditLoading}>Apply filters</button>
+        </form>
+        {auditError && <p className="notice notice-error mt-3" role="alert">{auditError}</p>}
+        {auditLoading ? <p className="mt-4 text-sm text-zinc-500">Loading audit records…</p> :
+          auditRecords.length === 0 ? <EmptyState>No audit records match these filters.</EmptyState> : (
+            <div className="data-table-wrap mt-4">
+              <table className="data-table min-w-[900px]">
+                <thead><tr><th className="th">Festival time</th><th className="th">Event</th><th className="th">Action</th><th className="th">Actor</th><th className="th">Details</th></tr></thead>
+                <tbody>{auditRecords.map((record) => (
+                  <tr key={record.id}>
+                    <td className="td whitespace-nowrap">{formatKarachiDisplay(record.festivalTime)}</td>
+                    <td className="td">{record.eventCode || '—'}</td>
+                    <td className="td">{record.action}</td>
+                    <td className="td">{record.actor}</td>
+                    <td className="td"><button type="button" className="btn btn-secondary" onClick={() => viewAuditRecord(record.id)}>View details</button></td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+        {auditPagination.pages > 1 && (
+          <div className="mt-3 flex items-center justify-between gap-3">
+            <span className="text-sm text-zinc-500">Page {auditPagination.page} of {auditPagination.pages} · {auditPagination.total} records</span>
+            <div className="flex gap-2">
+              <button type="button" className="btn btn-secondary" disabled={auditLoading || auditPagination.page <= 1} onClick={() => loadAudit(auditPagination.page - 1, auditFilters)}>Previous</button>
+              <button type="button" className="btn btn-secondary" disabled={auditLoading || auditPagination.page >= auditPagination.pages} onClick={() => loadAudit(auditPagination.page + 1, auditFilters)}>Next</button>
+            </div>
+          </div>
+        )}
+        {selectedAudit && (
+          <article className="mt-4 rounded-xl border border-[var(--line)] bg-[var(--paper)] p-4">
+            <div className="flex flex-wrap justify-between gap-2">
+              <h3 className="font-semibold">{selectedAudit.eventCode || 'Festival'} · {selectedAudit.action}</h3>
+              <button type="button" className="btn btn-secondary" onClick={() => setSelectedAudit(null)}>Close details</button>
+            </div>
+            <p className="mt-1 text-sm text-zinc-500">{selectedAudit.actor} · {formatKarachiDisplay(selectedAudit.festivalTime)}</p>
+            <div className="mt-3 grid gap-3 md:grid-cols-2">
+              <div><h4 className="font-semibold">Before</h4><pre className="mt-1 max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-white p-3 text-xs">{JSON.stringify(selectedAudit.before ?? null, null, 2)}</pre></div>
+              <div><h4 className="font-semibold">After</h4><pre className="mt-1 max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-white p-3 text-xs">{JSON.stringify(selectedAudit.after ?? null, null, 2)}</pre></div>
+            </div>
+          </article>
+        )}
+      </section>
+
       <section id="reports" className="card scroll-mt-24">
         <div className="mb-4">
           <h2 className="font-display text-xl font-semibold">Financial reports</h2>
@@ -334,8 +536,31 @@ export default function AdminTask3() {
             </div>
           ))}
         </div>
-        <input className="input max-w-sm" aria-label="Filter financial reports" type="search" placeholder="Search event code or title" value={reportQuery} onChange={(e) => setReportQuery(e.target.value)} />
-        {filteredReports.length === 0 ? (
+        <form className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4" onSubmit={applyReportFilters}>
+          <select className="input" aria-label="Filter reports by organizer" value={reportFilters.organizerId} onChange={(e) => {
+            setReportFilters({ organizerId: e.target.value, eventId: '' });
+            setReportPage(1);
+          }}>
+            <option value="">All organizers</option>
+            {organizers.map((organizer) => <option value={organizer.id} key={organizer.id}>{organizer.name}</option>)}
+          </select>
+          <select className="input" aria-label="Filter reports by event" value={reportFilters.eventId} onChange={(e) => {
+            setReportFilters({ ...reportFilters, eventId: e.target.value });
+            setReportPage(1);
+          }}>
+            <option value="">All events</option>
+            {reportEventOptions.map((report) => <option value={report.event.id} key={report.event.id}>{report.event.code} · {report.event.title}</option>)}
+          </select>
+          <button type="submit" className="btn btn-primary" disabled={reportLoading}>{reportLoading ? 'Loading…' : 'Apply filters'}</button>
+          <button type="button" className="btn btn-secondary" disabled={reportLoading} onClick={clearReportFilters}>Clear filters</button>
+        </form>
+        <input className="input mt-3 max-w-sm" aria-label="Search financial reports" type="search" placeholder="Search event code or title" value={reportQuery} onChange={(e) => {
+          setReportQuery(e.target.value);
+          setReportPage(1);
+        }} />
+        {reportLoading ? (
+          <p className="mt-4 text-sm text-zinc-500">Loading financial reports…</p>
+        ) : filteredReports.length === 0 ? (
           <EmptyState>{reports.length ? 'No reports match that search.' : 'No financial reports are available yet.'}</EmptyState>
         ) : (
           <div className="data-table-wrap mt-4">
@@ -352,7 +577,7 @@ export default function AdminTask3() {
                 </tr>
               </thead>
               <tbody>
-                {filteredReports.map((report) => (
+                {pagedReports.map((report) => (
                   <tr key={report.event.id}>
                     <td className="td min-w-[200px]"><strong className="block">{report.event.code}</strong><span className="text-sm text-zinc-500">{report.event.title}</span></td>
                     <td className="td">
@@ -371,6 +596,15 @@ export default function AdminTask3() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+        {filteredReports.length > reportPageSize && (
+          <div className="mt-3 flex items-center justify-between gap-3">
+            <span className="text-sm text-zinc-500">Page {reportPage} of {reportPageCount} · {filteredReports.length} reports</span>
+            <div className="flex gap-2">
+              <button type="button" className="btn btn-secondary" disabled={reportPage <= 1} onClick={() => setReportPage((page) => page - 1)}>Previous</button>
+              <button type="button" className="btn btn-secondary" disabled={reportPage >= reportPageCount} onClick={() => setReportPage((page) => page + 1)}>Next</button>
+            </div>
           </div>
         )}
       </section>

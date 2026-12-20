@@ -106,10 +106,6 @@ export default function ManageEvents() {
         !editingId ||
         form.opening !== originalWindow?.opening ||
         form.closing !== originalWindow?.closing;
-      if (!festivalDates?.includes(form.eventDate)) {
-        setNotice({ type: 'err', text: 'Event date must fall within the festival’s three-day period.' });
-        return;
-      }
       if (registrationWindowChanged && form.closing >= registrationCutoff) {
         setNotice({
           type: 'err',
@@ -117,9 +113,16 @@ export default function ManageEvents() {
         });
         return;
       }
-      if (form.eventStartTime >= form.eventEndTime) {
-        setNotice({ type: 'err', text: 'Event start time must precede event end time.' });
-        return;
+      const hasOccurrence = Boolean(form.eventDate || form.eventStartTime || form.eventEndTime);
+      if (hasOccurrence) {
+        if (!festivalDates?.includes(form.eventDate)) {
+          setNotice({ type: 'err', text: 'Event date must fall within the festival’s three-day period.' });
+          return;
+        }
+        if (!form.eventStartTime || !form.eventEndTime || form.eventStartTime >= form.eventEndTime) {
+          setNotice({ type: 'err', text: 'Provide a valid event start and end time, with the start before the end.' });
+          return;
+        }
       }
     }
     setBusy(true);
@@ -348,7 +351,6 @@ export default function ManageEvents() {
               max={festivalDates?.[2]}
               disabled={lockedAfterOpening}
               className="input"
-              required
               value={form.eventDate}
               onChange={set('eventDate')}
             />
@@ -364,7 +366,6 @@ export default function ManageEvents() {
                 step="60"
                 disabled={lockedAfterOpening}
                 className="input"
-                required
                 value={form.eventStartTime}
                 onChange={set('eventStartTime')}
               />
@@ -379,7 +380,6 @@ export default function ManageEvents() {
                 step="60"
                 disabled={lockedAfterOpening}
                 className="input"
-                required
                 value={form.eventEndTime}
                 onChange={set('eventEndTime')}
               />

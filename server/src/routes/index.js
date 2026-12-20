@@ -96,5 +96,7 @@ router.get('/admin/reports', requireAuth, requireRole('admin'), task3Controller.
 router.get('/admin/history', requireAuth, requireRole('admin'), task3Controller.history);
 router.get('/admin/payments', requireAuth, requireRole('admin'), task3Controller.pendingPayments);
 router.get('/admin/appeals', requireAuth, requireRole('admin'), task3Controller.pendingAppeals);
+router.get('/admin/audit', requireAuth, requireRole('admin'), task3Controller.auditRecords);
+router.get('/admin/audit/:id', requireAuth, requireRole('admin'), task3Controller.auditRecord);
 
 module.exports = router;

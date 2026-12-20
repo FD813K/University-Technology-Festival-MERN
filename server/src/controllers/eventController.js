@@ -12,10 +12,10 @@ const { HttpError } = require('../middleware/auth');
 const {
   isValidEventCode,
   parseWholeNumberInRange,
-  validateEventOccurrence,
+  validateOptionalEventOccurrence,
 } = require('../utils/eventValidation');
 const { publicEventJSON } = require('./publicController');
-const { eventCapacitySummaries, eventCapacitySummary, countConfirmedForParticipant, DIVISION_RANK } = require('../services/entryService');
+const { eventCapacitySummaries, eventCapacitySummary, entryConfirmationBlockers, DIVISION_RANK } = require('../services/entryService');
 const EventEntry = require('../models/EventEntry');
 const Invitation = require('../models/Invitation');
 const { processDueClosings } = require('../services/closingService');
@@ -40,6 +40,14 @@ function parseWindow(body) {
   if (!opening) problems.push('Opening time must be a valid date and time (YYYY-MM-DDTHH:mm, Pakistan time, one-minute precision).');
   if (!closing) problems.push('Closing time must be a valid date and time (YYYY-MM-DDTHH:mm, Pakistan time, one-minute precision).');
   return { opening, closing, problems };
+}
+
+function hasOccurrenceValues(date, start, end) {
+  return [date, start, end].some((value) =>
+    value !== undefined &&
+    value !== null &&
+    (typeof value !== 'string' || value.trim() !== '')
+  );
 }
 
 /** Lists the logged-in organizer's own events, including drafts. */
@@ -101,18 +109,20 @@ async function listEntries(req, res, next) {
     const claims = [];
     for (const entry of [...waiting, ...nonWaiting]) {
       const blockingMembers = [];
+      let blockingConflicts = [];
+      let entryUnavailable = false;
       if (entry.status === 'waiting' && entry.active) {
-        for (const member of entry.members) {
-          const confirmedCount = await countConfirmedForParticipant(member.participant);
-          if (confirmedCount >= 5) {
-            blockingMembers.push({ ...member, confirmedCount, allowance: 5 });
-          }
-        }
+        const blockers = await entryConfirmationBlockers(entry);
+        blockingMembers.push(...blockers.blockingMembers);
+        blockingConflicts = blockers.blockingConflicts;
+        entryUnavailable = blockers.unavailable;
       }
       claims.push({
         ...entry,
         teamName: entry.team ? entry.team.name : null,
         blockingMembers,
+        blockingConflicts,
+        entryUnavailable,
       });
     }
 
@@ -179,7 +189,7 @@ async function create(req, res, next) {
       problems.push(...windowProblems);
       if (opening && closing) problems.push(...validateEventWindow(opening, closing));
       if (closing) problems.push(...validateRegistrationClosing(closing, festival.firstDate));
-      problems.push(...validateEventOccurrence(
+      problems.push(...validateOptionalEventOccurrence(
         body.eventDate,
         body.eventStartTime,
         body.eventEndTime,
@@ -199,9 +209,9 @@ async function create(req, res, next) {
         fee,
         opening,
         closing,
-        eventDate: String(body.eventDate).trim(),
-        eventStartTime: String(body.eventStartTime).trim(),
-        eventEndTime: String(body.eventEndTime).trim(),
+        eventDate: typeof body.eventDate === 'string' && body.eventDate.trim() ? body.eventDate.trim() : undefined,
+        eventStartTime: typeof body.eventStartTime === 'string' && body.eventStartTime.trim() ? body.eventStartTime.trim() : undefined,
+        eventEndTime: typeof body.eventEndTime === 'string' && body.eventEndTime.trim() ? body.eventEndTime.trim() : undefined,
         venue: typeof body.venue === 'string' ? body.venue.trim() : '',
         organizer: req.user._id,
         published: false,
@@ -271,7 +281,12 @@ async function update(req, res, next) {
           const eventDate = body.eventDate !== undefined ? body.eventDate : event.eventDate;
           const eventStartTime = body.eventStartTime !== undefined ? body.eventStartTime : event.eventStartTime;
           const eventEndTime = body.eventEndTime !== undefined ? body.eventEndTime : event.eventEndTime;
-          problems.push(...validateEventOccurrence(
+          if (!hasOccurrenceValues(eventDate, eventStartTime, eventEndTime)) {
+            event.eventDate = undefined;
+            event.eventStartTime = undefined;
+            event.eventEndTime = undefined;
+          }
+          problems.push(...validateOptionalEventOccurrence(
             eventDate,
             eventStartTime,
             eventEndTime,
@@ -280,9 +295,11 @@ async function update(req, res, next) {
           if (body.venue !== undefined && body.venue !== null && typeof body.venue !== 'string') {
             problems.push('Venue must be text.');
           }
-          if (typeof eventDate === 'string') event.eventDate = eventDate.trim();
-          if (typeof eventStartTime === 'string') event.eventStartTime = eventStartTime.trim();
-          if (typeof eventEndTime === 'string') event.eventEndTime = eventEndTime.trim();
+          if (hasOccurrenceValues(eventDate, eventStartTime, eventEndTime)) {
+            if (typeof eventDate === 'string') event.eventDate = eventDate.trim();
+            if (typeof eventStartTime === 'string') event.eventStartTime = eventStartTime.trim();
+            if (typeof eventEndTime === 'string') event.eventEndTime = eventEndTime.trim();
+          }
           if (body.venue !== undefined) event.venue = typeof body.venue === 'string' ? body.venue.trim() : '';
         }
 
@@ -355,7 +372,7 @@ async function publish(req, res, next) {
         ...validateEventWindow(event.opening, event.closing),
         ...validateRegistrationClosing(event.closing, festival.firstDate),
       ];
-      problems.push(...validateEventOccurrence(
+      problems.push(...validateOptionalEventOccurrence(
         event.eventDate,
         event.eventStartTime,
         event.eventEndTime,

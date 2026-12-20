@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api, { errorMessage } from '../api/client';
+import { formatKarachiDisplay } from '../utils/karachiTime';
 import { useAuth } from '../context/AuthContext';
 
 export default function Teams() {
@@ -154,7 +155,7 @@ export default function Teams() {
                 {' · '}{invitation.team?.name || 'Team'}
                 {' · '}{invitation.direction === 'received' ? `from ${invitation.sender?.name || 'participant'}` : `to ${invitation.recipient?.name || 'participant'}`}
                 {' · '}{invitation.status}
-                {' · '}{new Date(invitation.decidedAt || invitation.createdAt).toLocaleString()}
+                {' · '}{formatKarachiDisplay(invitation.decidedAt || invitation.createdAt)}
               </li>
             ))}
           </ul>

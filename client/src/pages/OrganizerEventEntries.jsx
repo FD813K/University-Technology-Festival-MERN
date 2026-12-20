@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import api, { errorMessage } from '../api/client';
+import { formatKarachiDisplay } from '../utils/karachiTime';
 
 export default function OrganizerEventEntries() {
   const { id } = useParams();
@@ -90,8 +91,8 @@ export default function OrganizerEventEntries() {
                       {claim.queueSequence ? ` · Queue sequence ${claim.queueSequence}` : ''}
                     </p>
                     <p className="text-xs text-zinc-500">
-                      Submitted {claim.submittedAt ? new Date(claim.submittedAt).toLocaleString() : '—'}
-                      {claim.confirmedAt ? ` · Confirmed ${new Date(claim.confirmedAt).toLocaleString()}` : ''}
+                      Submitted {claim.submittedAt ? formatKarachiDisplay(claim.submittedAt) : '—'}
+                      {claim.confirmedAt ? ` · Confirmed ${formatKarachiDisplay(claim.confirmedAt)}` : ''}
                     </p>
                   </div>
                   {claim.active && (
@@ -129,6 +130,16 @@ export default function OrganizerEventEntries() {
                     Blocked by allowance: {claim.blockingMembers.map((member) => `${member.name} (${member.confirmedCount}/5 confirmed)`).join(', ')}. Claim priority is retained.
                   </p>
                 )}
+                {claim.blockingConflicts?.length > 0 && (
+                  <p className="notice notice-error mt-3">
+                    Blocked by session conflicts: {claim.blockingConflicts.map((conflict) =>
+                      `${conflict.eventCode} (${conflict.type}, ${formatKarachiDisplay(conflict.start)}–${formatKarachiDisplay(conflict.end)})`
+                    ).join('; ')}. Claim priority is retained.
+                  </p>
+                )}
+                {claim.entryUnavailable && (
+                  <p className="notice notice-error mt-3">This claim is no longer eligible for promotion. Its queue record has been retained for review.</p>
+                )}
                 {claim.withdrawalReason && <p className="mt-2 text-sm text-zinc-400">Withdrawal reason: {claim.withdrawalReason}</p>}
               </article>
             ))}
@@ -145,7 +156,7 @@ export default function OrganizerEventEntries() {
           <ul className="space-y-2">
             {pendingInvitations.map((invitation) => (
               <li key={invitation._id} className="rounded-sm bg-ink-800 p-3 text-sm">
-                {invitation.team?.name} · {invitation.sender?.name} invited {invitation.recipient?.name} · {new Date(invitation.createdAt).toLocaleString()}
+                {invitation.team?.name} · {invitation.sender?.name} invited {invitation.recipient?.name} · {formatKarachiDisplay(invitation.createdAt)}
               </li>
             ))}
           </ul>

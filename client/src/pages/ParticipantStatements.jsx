@@ -73,7 +73,7 @@ export default function ParticipantStatements() {
         <p className="empty-state">No entry statements yet.</p>
       ) : (
         <div className="space-y-4">
-          {statements.map(({ entry, invoice, payments, refunds }) => (
+          {statements.map(({ entry, invoice, payments, refunds, financialDataMissing }) => (
             <article className="card" key={entry._id}>
               <div className="section-heading">
                 <div>
@@ -94,7 +94,11 @@ export default function ParticipantStatements() {
                   <div><dt>Refund due</dt><dd>PKR {Math.max(0, invoice.refundEntitlement - invoice.refundPaid)}</dd></div>
                 </dl>
               ) : (
-                <p className="notice mt-4">This entry has no invoice yet.</p>
+                <p className="notice mt-4">
+                  {financialDataMissing
+                    ? 'Historical financial data is incomplete. An invoice was not inferred because its original fee or confirmation time is missing.'
+                    : 'This entry has no invoice yet.'}
+                </p>
               )}
               {invoice?.status === 'pending' && invoice.balance > 0 && (
                 <div className="mt-4 flex flex-wrap gap-2">

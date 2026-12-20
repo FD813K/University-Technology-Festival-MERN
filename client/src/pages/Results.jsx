@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import api, { errorMessage } from '../api/client';
+import { formatKarachiDisplay } from '../utils/karachiTime';
 
 export default function Results() {
   const { code } = useParams();
@@ -27,7 +28,7 @@ export default function Results() {
         <input className="input w-40" type="number" min="1" placeholder="Version" value={version} onChange={(e) => setVersion(e.target.value)} />
       </div>
       {error && <p className="notice notice-error">{error}</p>}
-      <p className="text-sm text-zinc-400">Published version {data.ranking.version} · {new Date(data.ranking.publishedAt).toLocaleString()}</p>
+      <p className="text-sm text-zinc-400">Published version {data.ranking.version} · {formatKarachiDisplay(data.ranking.publishedAt)}</p>
       <div className="mt-4 space-y-3">
         {data.ranking.rankings.map((ranking) => (
           <article className="card" key={ranking.entryId}>
